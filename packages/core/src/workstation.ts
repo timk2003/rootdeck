@@ -12,6 +12,7 @@ import { McpManager } from "./mcp.ts";
 import { MemoryService } from "./memory/service.ts";
 import { resolvePaths, type Paths } from "./paths.ts";
 import { PrivilegedHelper } from "./privileged.ts";
+import { PreviewManager } from "./previews.ts";
 import { ProjectRegistry } from "./projects.ts";
 import { ServiceManager } from "./services.ts";
 import { SessionManager } from "./sessions.ts";
@@ -38,6 +39,7 @@ export class Workstation {
   readonly backups: BackupManager;
   readonly memory: MemoryService;
   readonly mcp: McpManager;
+  readonly previews: PreviewManager;
   private agentCache: { at: number; data: AgentInfo[] } | null = null;
 
   private constructor(
@@ -52,12 +54,13 @@ export class Workstation {
     this.projects = new ProjectRegistry(db, () => cfg().workspaceRoots);
     this.sessions = new SessionManager(db, cfg, this.projects, this.journal);
     this.system = new SystemCollector(db, cfg().metrics, (s) => this.onSystemSample(s));
-    this.usage = new UsageIndexer(db, { home: paths.home, statuslineDir: paths.statuslineDir, cfg }, this.journal);
+    this.usage = new UsageIndexer(db, { home: paths.home, statuslineDir: paths.statuslineDir, cfg, overrides: () => cfg().usage.pricingOverrides }, this.journal);
     this.helper = new PrivilegedHelper(paths.appDir);
     this.services = new ServiceManager(this.helper);
     this.backups = new BackupManager(db, { cfg, secretsDir: paths.secretsDir, stateDir: paths.stateDir, home: paths.home, dbFile: paths.dbFile, helper: this.helper, journal: this.journal });
     this.memory = new MemoryService({ cfg, home: paths.home, secretsDir: paths.secretsDir, helper: this.helper, journal: this.journal, projects: () => this.projects.list() });
     this.mcp = new McpManager(db, paths.home);
+    this.previews = new PreviewManager(this.helper, this.journal);
     this.journal.setWebhook((n) => void this.deliverWebhook(n));
   }
 

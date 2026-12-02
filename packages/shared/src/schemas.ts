@@ -66,8 +66,25 @@ export const ConfigSchema = z.object({
     .object({
       alertThresholds: z.array(z.number().min(1).max(100)).default([80, 95]),
       retentionDays: z.number().int().min(7).max(3650).default(400),
+      /**
+       * User-supplied API prices (USD per million tokens) keyed by model id.
+       * Used for models without a built-in, sourced price (e.g. OpenAI models)
+       * or to override a built-in price. Shown as "user-supplied" in the UI.
+       */
+      pricingOverrides: z
+        .record(
+          z.string().max(100),
+          z.object({
+            input: z.number().nonnegative(),
+            output: z.number().nonnegative(),
+            cacheRead: z.number().nonnegative(),
+            cacheWrite5m: z.number().nonnegative().default(0),
+            cacheWrite1h: z.number().nonnegative().default(0),
+          }),
+        )
+        .default({}),
     })
-    .default({ alertThresholds: [80, 95], retentionDays: 400 }),
+    .default({ alertThresholds: [80, 95], retentionDays: 400, pricingOverrides: {} }),
   metrics: z
     .object({
       intervalSeconds: z.number().int().min(5).max(300).default(15),
