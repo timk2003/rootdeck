@@ -1,0 +1,16 @@
+node_modules/
+dist/
+out/
+.next/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+/release/
+/tests/e2e/.artifacts/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.vitest/

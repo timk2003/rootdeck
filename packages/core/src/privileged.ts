@@ -1,0 +1,35 @@
+import path from "node:path";
+import { run, type ExecResult } from "./exec.ts";
+
+/**
+ * The daemon never runs as root. The few operations that need root go through
+ * a single root-owned helper script with a fixed command allowlist, invoked via
+ * `sudo -n` (the installer adds one sudoers rule for exactly this file).
+ * Every argument is validated again inside the helper.
+ */
+export type HelperCommand =
+  | ["service", "start" | "stop" | "restart" | "status", string]
+  | ["pg-dump", string]
+  | ["backup-timer", "install" | "remove", string, string?]
+  | ["serve-status"]
+  | ["firewall-status"]
+  | ["apply-update", string];
+
+export class PrivilegedHelper {
+  constructor(private appDir: string) {}
+
+  get path() {
+    return path.join(this.appDir, "libexec", "rootdeck-helper");
+  }
+
+  async call(cmd: HelperCommand, timeoutMs = 60_000): Promise<ExecResult> {
+    const args: string[] = (cmd as readonly (string | undefined)[]).filter((x): x is string => typeof x === "string");
+    for (const a of args) if (!/^[A-Za-z0-9@._:\/*, -]{1,200}$/.test(a)) throw new Error(`refusing helper argument: ${a}`);
+    return run("sudo", ["-n", this.path, ...args], { timeoutMs });
+  }
+
+  async available(): Promise<boolean> {
+    const r = await run("sudo", ["-n", "-l", this.path], { timeoutMs: 5000 });
+    return r.code === 0;
+  }
+}
