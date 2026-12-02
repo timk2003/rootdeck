@@ -39,11 +39,18 @@ export class UsageIndexer {
   private running = false;
   private timer: NodeJS.Timeout | null = null;
 
+  private db: DB;
+  private opts: { home: string; statuslineDir: string; cfg: () => Config; overrides?: () => Record<string, ModelPrice> };
+  private journal?: Journal;
   constructor(
-    private db: DB,
-    private opts: { home: string; statuslineDir: string; cfg: () => Config; overrides?: () => Record<string, ModelPrice> },
-    private journal?: Journal,
-  ) {}
+    db: DB,
+    opts: { home: string; statuslineDir: string; cfg: () => Config; overrides?: () => Record<string, ModelPrice> },
+    journal?: Journal,
+  ) {
+    this.db = db;
+    this.opts = opts;
+    this.journal = journal;
+  }
 
   start(intervalMs = 60_000) {
     void this.scan().catch(() => {});

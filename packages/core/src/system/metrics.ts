@@ -114,11 +114,18 @@ export class SystemCollector {
   private last: SystemSnapshot | null = null;
   private timer: NodeJS.Timeout | null = null;
 
+  private db: DB;
+  private opts: { intervalSeconds: number; retentionHours: number };
+  private onSample?: (s: SystemSnapshot) => void;
   constructor(
-    private db: DB,
-    private opts: { intervalSeconds: number; retentionHours: number },
-    private onSample?: (s: SystemSnapshot) => void,
-  ) {}
+    db: DB,
+    opts: { intervalSeconds: number; retentionHours: number },
+    onSample?: (s: SystemSnapshot) => void,
+  ) {
+    this.db = db;
+    this.opts = opts;
+    this.onSample = onSample;
+  }
 
   latest(): SystemSnapshot | null {
     return this.last;

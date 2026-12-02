@@ -9,7 +9,10 @@ export class Journal {
   private webhook: ((n: Notification) => void) | null = null;
   private muted = new Set<string>();
 
-  constructor(private db: DB) {}
+  private db: DB;
+  constructor(db: DB) {
+    this.db = db;
+  }
 
   onActivity(l: Listener): () => void {
     this.listeners.add(l);

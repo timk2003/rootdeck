@@ -15,7 +15,10 @@ export class Hub {
   private lastUnread = -1;
   private polling = false;
 
-  constructor(private ws: Workstation) {}
+  private ws: Workstation;
+  constructor(ws: Workstation) {
+    this.ws = ws;
+  }
 
   subscribe(l: Listener): () => void {
     this.listeners.add(l);

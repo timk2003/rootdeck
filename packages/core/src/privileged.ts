@@ -17,7 +17,10 @@ export type HelperCommand =
   | ["apply-update", string];
 
 export class PrivilegedHelper {
-  constructor(private appDir: string) {}
+  private appDir: string;
+  constructor(appDir: string) {
+    this.appDir = appDir;
+  }
 
   get path() {
     return path.join(this.appDir, "libexec", "rootdeck-helper");

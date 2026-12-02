@@ -106,10 +106,15 @@ export function parseServeStatus(json: string): { httpsPorts: Map<number, string
 }
 
 export class PreviewManager {
+  private helper: PrivilegedHelper;
+  private journal: Journal;
   constructor(
-    private helper: PrivilegedHelper,
-    private journal: Journal,
-  ) {}
+    helper: PrivilegedHelper,
+    journal: Journal,
+  ) {
+    this.helper = helper;
+    this.journal = journal;
+  }
 
   async list(): Promise<{ previews: PreviewInfo[]; tailnetHost: string | null; serveAvailable: boolean }> {
     const ports = await listeningPorts();

@@ -40,7 +40,10 @@ function unitState(p: Record<string, string>, optional: boolean): ComponentState
 }
 
 export class ServiceManager {
-  constructor(private helper: PrivilegedHelper) {}
+  private helper: PrivilegedHelper;
+  constructor(helper: PrivilegedHelper) {
+    this.helper = helper;
+  }
 
   async systemdAvailable(): Promise<boolean> {
     return (await run("systemctl", ["--version"], { timeoutMs: 3000 })).code === 0;

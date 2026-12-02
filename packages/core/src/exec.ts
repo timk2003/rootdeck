@@ -57,11 +57,13 @@ export async function runOk(file: string, args: readonly string[], opts: ExecOpt
 }
 
 export class CommandError extends Error {
+  public result: ExecResult;
   constructor(
     message: string,
-    public result: ExecResult,
+    result: ExecResult,
   ) {
     super(message);
+    this.result = result;
   }
 }
 

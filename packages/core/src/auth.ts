@@ -40,8 +40,10 @@ export interface AuthSession {
 }
 
 export class LoginRateLimitError extends Error {
-  constructor(public retryAfterSeconds: number) {
+  public retryAfterSeconds: number;
+  constructor(retryAfterSeconds: number) {
     super("too many login attempts");
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -63,10 +65,15 @@ interface SessionRow {
 export class AuthService {
   private tickets = new Map<string, { idHash: string; exp: number; purpose: string }>();
 
+  private db: DB;
+  private opts: { sessionTtlHours: number; elevationMinutes: number; maxAttempts?: number; windowMinutes?: number };
   constructor(
-    private db: DB,
-    private opts: { sessionTtlHours: number; elevationMinutes: number; maxAttempts?: number; windowMinutes?: number },
-  ) {}
+    db: DB,
+    opts: { sessionTtlHours: number; elevationMinutes: number; maxAttempts?: number; windowMinutes?: number },
+  ) {
+    this.db = db;
+    this.opts = opts;
+  }
 
   hasAdmin(): boolean {
     return Boolean(this.db.prepare("SELECT 1 FROM admin WHERE id = 1").get());

@@ -58,7 +58,10 @@ interface Cached {
 export class StaticSite {
   private cache = new Map<string, Cached>();
 
-  constructor(private root: string) {}
+  private root: string;
+  constructor(root: string) {
+    this.root = root;
+  }
 
   private async load(file: string): Promise<Cached | null> {
     const st = await stat(file).catch(() => null);

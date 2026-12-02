@@ -52,6 +52,7 @@ describe("session state derivation", () => {
   it("prefers confirmed lifecycle events", () => {
     expect(deriveState(row({ last_event: "Notification:permission_prompt", last_event_at: "t" }), pane(), 1001)).toMatchObject({ state: "waiting-for-input", confidence: "confirmed" });
     expect(deriveState(row({ last_event: "Stop", last_event_at: "t" }), pane(), 1001)).toMatchObject({ state: "idle", confidence: "confirmed" });
+    expect(deriveState(row({ last_event: "PermissionRequest", last_event_at: "t", agent: "codex" }), pane(), 1001)).toMatchObject({ state: "waiting-for-input", confidence: "confirmed" });
     expect(deriveState(row({ last_event: "UserPromptSubmit", last_event_at: "t" }), pane(), 1001)).toMatchObject({ state: "running", confidence: "confirmed" });
   });
   it("labels tmux-only inference as heuristic", () => {

@@ -52,11 +52,13 @@ export interface HindsightOperation {
 }
 
 export class HindsightError extends Error {
+  public status: number;
   constructor(
     message: string,
-    public status: number,
+    status: number,
   ) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -64,11 +66,18 @@ export class HindsightError extends Error {
 export const DEFAULT_MEMORY_DEFENSE = { enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] };
 
 export class HindsightClient {
+  private baseUrl: string;
+  private token: string | null;
+  private timeoutMs: number;
   constructor(
-    private baseUrl: string,
-    private token: string | null = null,
-    private timeoutMs = 15_000,
-  ) {}
+    baseUrl: string,
+    token: string | null = null,
+    timeoutMs = 15_000,
+  ) {
+    this.baseUrl = baseUrl;
+    this.token = token;
+    this.timeoutMs = timeoutMs;
+  }
 
   private async req<T>(method: string, path: string, body?: unknown, query?: Record<string, string | number | undefined>): Promise<T> {
     const url = new URL(path, this.baseUrl);

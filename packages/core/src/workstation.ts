@@ -42,11 +42,17 @@ export class Workstation {
   readonly previews: PreviewManager;
   private agentCache: { at: number; data: AgentInfo[] } | null = null;
 
+  readonly paths: Paths;
+  readonly config: ConfigStore;
+  readonly db: DB;
   private constructor(
-    readonly paths: Paths,
-    readonly config: ConfigStore,
-    readonly db: DB,
+    paths: Paths,
+    config: ConfigStore,
+    db: DB,
   ) {
+    this.paths = paths;
+    this.config = config;
+    this.db = db;
     const cfg = () => config.get();
     this.journal = new Journal(db);
     this.journal.setMuted(cfg().notifications.muted);

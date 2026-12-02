@@ -1,0 +1,14 @@
+{
+  "name": "@rootdeck/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": { "rootdeck": "./src/main.ts" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@rootdeck/core": "workspace:*",
+    "@rootdeck/shared": "workspace:*",
+    "commander": "^15.1.0"
+  }
+}

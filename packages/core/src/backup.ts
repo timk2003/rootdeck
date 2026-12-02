@@ -63,10 +63,15 @@ export function validateRepository(dest: Pick<BackupDestination, "kind" | "repos
 export class BackupManager {
   private active = new Set<string>();
 
+  private db: DB;
+  private opts: { cfg: () => Config; secretsDir: string; stateDir: string; home: string; dbFile: string; helper: PrivilegedHelper; journal: Journal };
   constructor(
-    private db: DB,
-    private opts: { cfg: () => Config; secretsDir: string; stateDir: string; home: string; dbFile: string; helper: PrivilegedHelper; journal: Journal },
-  ) {}
+    db: DB,
+    opts: { cfg: () => Config; secretsDir: string; stateDir: string; home: string; dbFile: string; helper: PrivilegedHelper; journal: Journal },
+  ) {
+    this.db = db;
+    this.opts = opts;
+  }
 
   private secretsFile(id: string) {
     return path.join(this.opts.secretsDir, `backup-${id}.env`);

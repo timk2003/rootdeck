@@ -62,7 +62,10 @@ export function parsePanes(out: string): TmuxPane[] {
 
 /** Thin wrapper over the tmux CLI. All arguments go through execFile (no shell). */
 export class Tmux {
-  constructor(private bin = "tmux") {}
+  private bin: string;
+  constructor(bin = "tmux") {
+    this.bin = bin;
+  }
 
   async available(): Promise<boolean> {
     return (await run(this.bin, ["-V"], { timeoutMs: 3000 })).code === 0;

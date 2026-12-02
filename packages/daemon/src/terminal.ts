@@ -46,7 +46,10 @@ export class TerminalServer {
   private open = new Set<WebSocket>();
   private pty: typeof import("node-pty") | null = null;
 
-  constructor(private ws: Workstation) {}
+  private ws: Workstation;
+  constructor(ws: Workstation) {
+    this.ws = ws;
+  }
 
   private reject(socket: Duplex, status: number, msg: string) {
     socket.write(`HTTP/1.1 ${status} ${msg}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);

@@ -49,10 +49,15 @@ async function writeMarker(repo: string, id: string) {
 }
 
 export class ProjectRegistry {
+  private db: DB;
+  private roots: () => string[];
   constructor(
-    private db: DB,
-    private roots: () => string[],
-  ) {}
+    db: DB,
+    roots: () => string[],
+  ) {
+    this.db = db;
+    this.roots = roots;
+  }
 
   list(): Project[] {
     return (this.db.prepare("SELECT * FROM projects ORDER BY name COLLATE NOCASE").all() as unknown as Row[]).map(toProject);

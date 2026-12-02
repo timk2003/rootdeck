@@ -82,10 +82,15 @@ export const MCP_CATALOG: CatalogEntry[] = [
 type AgentCli = "claude-code" | "codex";
 
 export class McpManager {
+  private db: DB;
+  private home: string;
   constructor(
-    private db: DB,
-    private home: string,
-  ) {}
+    db: DB,
+    home: string,
+  ) {
+    this.db = db;
+    this.home = home;
+  }
 
   private async bin(agent: AgentCli) {
     return which(agent === "claude-code" ? "claude" : "codex", userBinDirs(this.home));

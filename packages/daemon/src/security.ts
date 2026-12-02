@@ -17,13 +17,19 @@ export interface AppEnv {
 }
 
 export class HttpError extends Error {
+  public status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 501 | 503;
+  public code: string;
+  public details?: unknown;
   constructor(
-    public status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 501 | 503,
-    public code: string,
+    status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 501 | 503,
+    code: string,
     message: string,
-    public details?: unknown,
+    details?: unknown,
   ) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 

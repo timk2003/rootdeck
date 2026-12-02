@@ -65,7 +65,9 @@ export function deriveState(row: Pick<SessionRow, "last_event" | "last_event_at"
     const [name, sub] = ev.split(":");
     if (name === "Notification" && sub && WAITING_NOTIFICATIONS.has(sub)) return { state: "waiting-for-input", confidence: "confirmed", reason: `agent reported ${sub}`, since: evAt };
     if (name === "Notification" && sub === "idle_prompt") return { state: "idle", confidence: "confirmed", reason: "agent finished and is waiting for the next prompt", since: evAt };
-    if (name === "Stop") return { state: "idle", confidence: "confirmed", reason: "agent finished its turn", since: evAt };
+    // Codex (and Claude Code) emit PermissionRequest when an approval dialog is shown.
+    if (name === "PermissionRequest") return { state: "waiting-for-input", confidence: "confirmed", reason: "agent is asking for permission", since: evAt };
+    if (name === "Stop" || name === "Interrupt") return { state: "idle", confidence: "confirmed", reason: name === "Stop" ? "agent finished its turn" : "turn was interrupted", since: evAt };
     if (name === "SessionEnd") return { state: "completed", confidence: "confirmed", reason: "agent session ended", since: evAt };
     if (name && RUNNING_EVENTS.has(name)) {
       // a turn in progress; activity confirms it is still producing output
@@ -86,12 +88,21 @@ export class SessionManager {
   private cpu = new CpuTracker();
   private lastStates = new Map<string, SessionState>();
 
+  private db: DB;
+  private cfg: () => Config;
+  private projects: ProjectRegistry;
+  private journal: Journal;
   constructor(
-    private db: DB,
-    private cfg: () => Config,
-    private projects: ProjectRegistry,
-    private journal: Journal,
-  ) {}
+    db: DB,
+    cfg: () => Config,
+    projects: ProjectRegistry,
+    journal: Journal,
+  ) {
+    this.db = db;
+    this.cfg = cfg;
+    this.projects = projects;
+    this.journal = journal;
+  }
 
   tmuxClient() {
     return this.tmux;

@@ -52,9 +52,11 @@ export function extractManagedBlock(text: string): string {
 export class MemoryService {
   readonly client: HindsightClient;
 
+  private opts: { cfg: () => Config; home: string; secretsDir: string; helper: PrivilegedHelper; journal: Journal; projects: () => Project[] };
   constructor(
-    private opts: { cfg: () => Config; home: string; secretsDir: string; helper: PrivilegedHelper; journal: Journal; projects: () => Project[] },
+    opts: { cfg: () => Config; home: string; secretsDir: string; helper: PrivilegedHelper; journal: Journal; projects: () => Project[] },
   ) {
+    this.opts = opts;
     this.client = new HindsightClient(opts.cfg().memory.apiUrl);
   }
 

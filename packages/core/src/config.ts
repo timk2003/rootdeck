@@ -3,10 +3,12 @@ import { readJson, writeFileAtomic } from "./fsutil.ts";
 
 export class ConfigStore {
   private current: Config;
+  private file: string;
   constructor(
-    private file: string,
+    file: string,
     initial: Config,
   ) {
+    this.file = file;
     this.current = initial;
   }
 
