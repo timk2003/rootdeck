@@ -6,6 +6,7 @@ import { ago, until } from "@/lib/api";
 import { useApi, useEvent } from "@/lib/hooks";
 import { Button, ComponentBadge, cx, Empty, ErrorNote, Meter, Panel, Provenance, SessionState, Sparkline } from "@/components/ui";
 import { AGENT_LABEL, sessionHref } from "@/components/sessions";
+import { LimitMeters, useLimitRefresh } from "@/components/limits";
 
 interface Overview {
   system: SystemSnapshot | null;
@@ -25,6 +26,7 @@ export default function OverviewPage() {
   const o = useApi<Overview>("/overview", { refreshMs: 30_000, refreshOn: ["sessions", "notifications"] });
   const hist = useApi<{ points: { cpu: number | null; mem: number }[] }>("/system/history?hours=6", { refreshMs: 60_000 });
   useEvent("system", (s: SystemSnapshot) => o.data && o.set({ ...o.data, system: s }));
+  const limits = useLimitRefresh(["claude-code", "codex"], o.reload);
   const d = o.data;
 
   if (o.error && !d) return <ErrorNote error={o.error} />;
@@ -104,7 +106,17 @@ export default function OverviewPage() {
           )}
         </Panel>
 
-        <Panel title="Subscription limits" aside={<Link href="/usage/" className="hover:text-ink">Details</Link>}>
+        <Panel
+          title="Subscription limits"
+          aside={
+            <>
+              <button type="button" className="hover:text-ink disabled:opacity-50" disabled={limits.busy} onClick={() => void limits.refresh(true)}>
+                {limits.busy ? "Refreshing…" : "Refresh"}
+              </button>
+              <Link href="/usage/" className="hover:text-ink">Details</Link>
+            </>
+          }
+        >
           <div className="space-y-5">
             {(["claude-code", "codex"] as const).map((agent) => {
               const u = d.usage[agent];
@@ -115,23 +127,7 @@ export default function OverviewPage() {
                     <span className="font-semibold">{AGENT_LABEL[agent]}</span>
                     <span className="text-[12.5px] text-muted">{u.plan.value ?? "plan unknown"}</span>
                   </div>
-                  {u.rateLimits.length ? (
-                    u.rateLimits.map((w) => (
-                      <Meter
-                        key={w.id}
-                        value={w.usedPercent}
-                        label={w.label}
-                        sub={
-                          <span className="flex flex-wrap justify-between gap-2">
-                            <Provenance source="provider-reported" observedAt={w.observedAt} stale={w.stale} />
-                            {w.resetsAt ? <span className="text-[12.5px] text-muted">resets {until(w.resetsAt)}</span> : null}
-                          </span>
-                        }
-                      />
-                    ))
-                  ) : (
-                    <p className="text-[13px] text-muted">{u.rateLimitsNote}</p>
-                  )}
+                  <LimitMeters windows={u.rateLimits} note={u.rateLimitsNote} error={limits.errors[agent]} />
                 </div>
               );
             })}

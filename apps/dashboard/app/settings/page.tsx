@@ -2,13 +2,14 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { AgentInfo, AgentSession, Config, McpIntegration } from "@rootdeck/shared";
+import type { AgentInfo, AgentSession, AgentUsageSummary, Config, McpIntegration } from "@rootdeck/shared";
 import { Button, Code, ErrorNote, Field, Input, KV, Notice, PageHeader, Panel, Textarea, useAction } from "@/components/ui";
 import { get, patch, post, put } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { sessionHref } from "@/components/sessions";
 import { ModelPicker } from "@/components/model-picker";
 import { GitHubPanel } from "@/components/github";
+import { LimitMeters, useLimitRefresh } from "@/components/limits";
 
 interface Settings {
   config: Config;
@@ -25,7 +26,7 @@ interface UpdateStatus {
 const splitLines = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean);
 const field = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
 
-function AgentCard({ agent, settings, reload }: { agent: AgentInfo; settings: Config["agents"][string] | undefined; reload: () => Promise<void> }) {
+function AgentCard({ agent, settings, reload, usage, limitError }: { agent: AgentInfo; settings: Config["agents"][string] | undefined; reload: () => Promise<void>; usage?: AgentUsageSummary; limitError?: string }) {
   const router = useRouter();
   const [model, setModel] = useState(settings?.defaultModel ?? "");
   const action = useAction(async (event: FormEvent<HTMLFormElement>) => {
@@ -48,6 +49,7 @@ function AgentCard({ agent, settings, reload }: { agent: AgentInfo; settings: Co
     <Panel title={agent.name} aside={agent.version}>
       <form className="space-y-3" onSubmit={(event) => void action.run(event)}>
         <KV items={[["Installation", agent.installed ? agent.binary : "Unavailable"], ["Sign-in", agent.auth], ["Memory hooks", agent.memoryIntegration]]} />
+        {usage ? <LimitMeters windows={usage.rateLimits} note={usage.rateLimitsNote} error={limitError} /> : null}
         {agent.authDetail ? <p className="text-muted">{agent.authDetail}</p> : null}
         <Field label="Default model" hint="Used for new sessions unless a session picks its own model."><ModelPicker agent={agent.id} name="model" value={model} onChange={setModel} /></Field>
         <Field label="Subscription label"><Input name="plan" defaultValue={settings?.planLabel ?? ""} maxLength={60} /></Field>
@@ -67,6 +69,8 @@ function AgentCard({ agent, settings, reload }: { agent: AgentInfo; settings: Co
 export default function SettingsPage() {
   const settings = useApi<Settings>("/settings");
   const agents = useApi<{ agents: AgentInfo[] }>("/agents");
+  const usage = useApi<{ summaries: Record<string, AgentUsageSummary> }>("/usage");
+  const limits = useLimitRefresh(["claude-code", "codex"], usage.reload);
   const integrations = useApi<{ integrations: McpIntegration[] }>("/mcp");
   const [updates, setUpdates] = useState<UpdateStatus | null>(null);
   const check = useAction(async () => setUpdates(await get("/update")));
@@ -103,7 +107,7 @@ export default function SettingsPage() {
     <div className="space-y-4">
       <PageHeader title="Settings" />
       <ErrorNote error={settings.error ?? agents.error} />
-      {config ? <div className="grid gap-4 lg:grid-cols-2">{agents.data?.agents.map((agent) => <AgentCard key={agent.id} agent={agent} settings={config.agents[agent.id]} reload={settings.reload} />)}</div> : null}
+      {config ? <div className="grid gap-4 lg:grid-cols-2">{agents.data?.agents.map((agent) => <AgentCard key={agent.id} agent={agent} settings={config.agents[agent.id]} reload={settings.reload} usage={usage.data?.summaries[agent.id]} limitError={limits.errors[agent.id as "claude-code" | "codex"]} />)}</div> : null}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {config ? (
           <Panel title="Workstation">

@@ -418,6 +418,14 @@ export function buildApi(ws: Workstation, hub: Hub) {
     const agent = param(c, "agent", z.enum(["claude-code", "codex"]));
     return c.json({ windows: ws.usage.rateLimits(agent), history: ws.usage.rateLimitHistory(agent, Number(c.req.query("hours") ?? 168)) });
   });
+  api.post("/usage/limits/refresh", async (c) => {
+    const { agents, force } = await body(c, z.object({ agents: z.array(z.enum(["claude-code", "codex"])).min(1).max(2), force: z.boolean().default(false) }));
+    const results = await Promise.all(agents.map(async (agent) => [agent, await ws.refreshLimits(agent, { force })] as const));
+    return c.json({
+      results: Object.fromEntries(results),
+      windows: Object.fromEntries(agents.map((a) => [a, ws.usage.rateLimits(a)])),
+    });
+  });
   api.post("/usage/rescan", async (c) => c.json(await ws.usage.scan()));
   api.put("/usage/settings", async (c) => {
     const s = await body(c, UsageSettingsInput);

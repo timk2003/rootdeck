@@ -20,6 +20,7 @@ import { SessionManager } from "./sessions.ts";
 import { SystemCollector } from "./system/metrics.ts";
 import { Tmux } from "./tmux.ts";
 import { UsageIndexer } from "./usage/indexer.ts";
+import { probeClaudeLimits, probeCodexLimits } from "./usage/probe.ts";
 
 export const VERSION = "0.1.0";
 
@@ -123,6 +124,41 @@ export class Workstation {
     );
     this.agentCache = { at: Date.now(), data };
     return data;
+  }
+
+  private limitProbes = new Map<string, { at: number; running: Promise<void> | null; error: string | null }>();
+  /**
+   * Refresh subscription windows by asking the agent directly, unless an
+   * observation (from a session or an earlier probe) is younger than maxAgeMs.
+   * Claude probes use a little quota, so they are spaced at least 5 minutes
+   * apart even when forced; Codex probes are free and spaced 30 seconds.
+   */
+  async refreshLimits(agent: "claude-code" | "codex", opts: { force?: boolean; maxAgeMs?: number } = {}): Promise<{ refreshed: boolean; error: string | null }> {
+    const state = this.limitProbes.get(agent) ?? { at: 0, running: null, error: null };
+    this.limitProbes.set(agent, state);
+    if (state.running) {
+      await state.running;
+      return { refreshed: true, error: state.error };
+    }
+    const maxAge = opts.maxAgeMs ?? (agent === "codex" ? 5 * 60_000 : 15 * 60_000);
+    const minGap = agent === "codex" ? 30_000 : 5 * 60_000;
+    const newest = Math.max(0, ...this.usage.rateLimits(agent).map((w) => Date.parse(w.observedAt)));
+    const now = Date.now();
+    if (now - state.at < minGap || (!opts.force && now - newest < maxAge)) return { refreshed: false, error: state.error };
+    state.at = now;
+    state.running = (async () => {
+      try {
+        const obs = agent === "codex" ? await probeCodexLimits(this.paths.home) : await probeClaudeLimits(this.paths.home, this.paths.stateDir);
+        for (const o of obs) this.usage.storeLimit(o);
+        state.error = null;
+      } catch (e) {
+        state.error = (e as Error).message;
+      } finally {
+        state.running = null;
+      }
+    })();
+    await state.running;
+    return { refreshed: true, error: state.error };
   }
 
   private modelCache = new Map<string, { at: number; data: AgentModel[] }>();

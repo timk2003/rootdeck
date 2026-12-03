@@ -123,6 +123,9 @@ export async function startDaemon(opts: { port?: number; listen?: string; withSo
   every(30_000, () => drainSpool(ws));
   every(24 * 3600_000, () => ws.journal.prune(90));
   every(12 * 3600_000, () => ws.checkUpdate());
+  // Codex reports its limits without using quota, so keep them fresh in the background.
+  every(10 * 60_000, () => ws.refreshLimits("codex"));
+  setTimeout(() => void ws.refreshLimits("codex").catch(() => {}), 20_000).unref();
   void ws.projects.discover().catch(() => {}).then(() => ws.memory.syncProjects()).catch(() => {});
 
   ws.journal.record("system", `Daemon ${VERSION} started`, { detail: `listening on ${listen}:${port}` });

@@ -76,6 +76,74 @@ export interface CodexFileState {
   lastTotal: { input: number; cached: number; output: number; reasoning: number } | null;
 }
 
+/**
+ * Result of Codex's app-server request `account/rateLimits/read`. Window ids
+ * match the rollout parser, so probes and session logs update the same rows.
+ */
+export function parseCodexRateLimits(result: unknown, observedAt: string): RateLimitObservation[] {
+  const r = result as { rateLimitsByLimitId?: Record<string, any>; rateLimits?: any } | null;
+  const snapshots = r?.rateLimitsByLimitId && typeof r.rateLimitsByLimitId === "object" ? Object.values(r.rateLimitsByLimitId) : r?.rateLimits ? [r.rateLimits] : [];
+  const out: RateLimitObservation[] = [];
+  for (const rl of snapshots) {
+    if (!rl || typeof rl !== "object") continue;
+    const limitId = typeof rl.limitId === "string" && rl.limitId !== "codex" ? `${rl.limitId}:` : "";
+    for (const key of ["primary", "secondary"] as const) {
+      const w = rl[key];
+      if (!w || typeof w.usedPercent !== "number") continue;
+      const minutes = typeof w.windowDurationMins === "number" ? w.windowDurationMins : null;
+      out.push({
+        agent: "codex",
+        windowId: `${limitId}${key}`,
+        label: (rl.limitName ? `${rl.limitName} · ` : "") + windowLabel(minutes, key),
+        usedPercent: w.usedPercent,
+        windowMinutes: minutes,
+        resetsAt: typeof w.resetsAt === "number" ? new Date(w.resetsAt * 1000).toISOString() : null,
+        observedAt,
+        plan: typeof rl.planType === "string" ? rl.planType : null,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * `rate_limit_event` lines from `claude -p --output-format stream-json`.
+ * Utilization is a fraction (0.81 = 81 %); ids match the status line parser.
+ */
+export function parseClaudeRateLimitEvents(output: string, observedAt: string): RateLimitObservation[] {
+  const defs: Record<string, [string, number]> = { five_hour: ["5-hour window", 300], seven_day: ["Weekly window", 10080] };
+  const latest = new Map<string, RateLimitObservation>();
+  for (const line of output.split("\n")) {
+    if (!line.includes("rate_limit_event")) continue;
+    let j: any;
+    try {
+      j = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const info = j?.type === "rate_limit_event" ? j.rate_limit_info : null;
+    const windows: Record<string, any> = info?.unifiedWindows && typeof info.unifiedWindows === "object" ? { ...info.unifiedWindows } : {};
+    if (info && typeof info.rateLimitType === "string" && typeof info.utilization === "number" && !windows[info.rateLimitType]) {
+      windows[info.rateLimitType] = { utilization: info.utilization, resetsAt: info.resetsAt };
+    }
+    for (const [id, w] of Object.entries(windows)) {
+      const def = defs[id];
+      if (!def || typeof w?.utilization !== "number") continue;
+      latest.set(id, {
+        agent: "claude-code",
+        windowId: id,
+        label: def[0],
+        usedPercent: Math.round(w.utilization * 1000) / 10,
+        windowMinutes: def[1],
+        resetsAt: typeof w.resetsAt === "number" ? new Date(w.resetsAt * 1000).toISOString() : null,
+        observedAt,
+        plan: null,
+      });
+    }
+  }
+  return [...latest.values()];
+}
+
 function windowLabel(minutes: number | null, fallback: string) {
   if (minutes === 300) return "5-hour window";
   if (minutes === 10080) return "Weekly window";

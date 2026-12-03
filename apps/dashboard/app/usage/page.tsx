@@ -5,6 +5,7 @@ import { Button, Empty, ErrorNote, KV, Meter, PageHeader, Panel, Provenance, use
 import { AGENT_LABEL } from "@/components/sessions";
 import { post, tokens, until, usd } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
+import { LimitMeters, useLimitRefresh } from "@/components/limits";
 
 interface Usage {
   summaries: Record<"claude-code" | "codex", AgentUsageSummary>;
@@ -14,22 +15,16 @@ interface Usage {
 export default function UsagePage() {
   const usage = useApi<Usage>("/usage", { refreshMs: 60_000 });
   const rescan = useAction(async () => { await post("/usage/rescan"); await usage.reload(); });
+  const limits = useLimitRefresh(["claude-code", "codex"], usage.reload);
   return (
     <div className="space-y-4">
-      <PageHeader title="AI usage" description="Subscription limits and token usage from the agents running on this workstation." actions={<Button busy={rescan.busy} onClick={() => void rescan.run()}>Rescan agent logs</Button>} />
+      <PageHeader title="AI usage" description="Subscription limits and token usage from the agents running on this workstation." actions={<><Button busy={limits.busy} onClick={() => void limits.refresh(true)}>Refresh limits</Button><Button busy={rescan.busy} onClick={() => void rescan.run()}>Rescan agent logs</Button></>} />
       <ErrorNote error={usage.error ?? rescan.error} />
       <div className="grid gap-4 lg:grid-cols-2">
         {Object.entries(usage.data?.summaries ?? {}).map(([id, agent]) => (
           <Panel key={id} title={AGENT_LABEL[id]} aside={agent.plan.value ?? "Plan unavailable"}>
             <div className="space-y-4">
-              {agent.rateLimits.length ? agent.rateLimits.map((window) => (
-                <Meter key={window.id} value={window.usedPercent} label={window.label} sub={
-                  <span className="flex flex-wrap justify-between gap-2">
-                    <Provenance source={window.source === "provider-reported" ? window.source : "measured"} observedAt={window.observedAt} stale={window.stale} />
-                    {window.resetsAt ? <span>Resets {until(window.resetsAt)}</span> : null}
-                  </span>
-                } />
-              )) : <p className="text-muted">{agent.rateLimitsNote}</p>}
+              <LimitMeters windows={agent.rateLimits} note={agent.rateLimitsNote} error={limits.errors[id as "claude-code" | "codex"]} />
               <KV items={[
                 ["Today", `${tokens(agent.today.input)} input · ${tokens(agent.today.output)} output`],
                 ["Past 30 days", `${tokens(agent.last30Days.input)} input · ${tokens(agent.last30Days.output)} output`],
