@@ -84,6 +84,17 @@ case "${1-}:${2-}" in
         pg_bin=$(dirname "$(readlink "/proc/$pid/exe")")
         port=$(sed -n "4p" "$pidfile")
         socket=$(sed -n "5p" "$pidfile")
+        # pg0 requires password auth and records the credentials beside the data directory.
+        instance=$(find "$HOME/.pg0/instances" -maxdepth 2 -type f -name instance.json -print -quit 2>/dev/null || true)
+        if [ -n "$instance" ]; then
+          field() { sed -n "s/^ *\"$1\": *\"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\} *$/\1/p" "$instance" | head -n 1; }
+          PGUSER=$(field username)
+          PGPASSWORD=$(field password)
+          PGDATABASE=$(field database)
+          export PGUSER PGPASSWORD PGDATABASE
+          [ -n "$PGUSER" ] && [ -n "$PGDATABASE" ]
+          exec "$pg_bin/pg_dump" -h "${socket:-127.0.0.1}" -p "$port" --no-owner --no-acl
+        fi
         exec "$pg_bin/pg_dumpall" -h "${socket:-127.0.0.1}" -p "$port" -U postgres --no-role-passwords
       fi
       exec pg_dump --no-owner --no-acl "$database_url"'
