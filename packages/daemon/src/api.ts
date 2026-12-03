@@ -498,6 +498,19 @@ export function buildApi(ws: Workstation, hub: Hub) {
     requireElevation(ws, c);
     return c.json({ output: await ws.memory.installHooks(c.get("actor")) });
   });
+  api.post("/memory/import-claude", async (c) => {
+    const input = await body(c, z.object({
+      target: z.union([z.object({ kind: z.literal("project"), projectId: z.string().uuid() }), z.object({ kind: z.literal("global") })]),
+      /** Claude Code's encoded folder name, e.g. "-Volumes-SSD-Work-app". */
+      source: z.string().min(1).max(200).regex(/^[\w.\- ]+$/),
+      documents: z.array(z.object({ name: z.string().min(1).max(200).regex(/^[\w.\- ]+\.md$/i), content: z.string().max(200_000) })).min(1).max(100),
+    }));
+    if (input.target.kind === "global") return c.json(await ws.memory.importGlobalPreferences(input.documents, c.get("actor")));
+    const project = ws.projects.get(input.target.projectId);
+    if (!project) throw new HttpError(404, "not_found", "Unknown project");
+    if (project.memoryOptOut) throw new HttpError(409, "opted_out", `Memory is disabled for ${project.name}`);
+    return c.json(await ws.memory.importClaudeMemories(project, input.source, input.documents, c.get("actor")));
+  });
   api.post("/memory/import", async (c) => {
     const { projectId, path: p } = await body(c, z.object({ projectId: z.string().uuid(), path: z.string().min(1).max(4096) }));
     const project = ws.projects.get(projectId);

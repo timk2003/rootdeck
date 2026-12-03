@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { ComponentStatus, Project } from "@rootdeck/shared";
 import { Button, ComponentBadge, Empty, ErrorNote, Field, Input, KV, Notice, PageHeader, Panel, Select, Textarea, useAction } from "@/components/ui";
@@ -167,7 +168,11 @@ export default function MemoryPage() {
   });
   return (
     <div className="space-y-4">
-      <PageHeader title="Memory" description="Project knowledge shared by Claude Code and Codex through Hindsight." />
+      <PageHeader
+        title="Memory"
+        description="Project knowledge shared by Claude Code and Codex through Hindsight."
+        actions={<Link href="/memory/import/" className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-rule-strong bg-raised px-3.5 text-sm font-medium text-ink hover:bg-paper">Import Claude Code memories</Link>}
+      />
       <ErrorNote error={memory.error ?? banks.error ?? projects.error} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Panel title="Hindsight status">

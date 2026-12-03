@@ -1,6 +1,6 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import type { ComponentStatus, Config, Project } from "@rootdeck/shared";
+import { looksSecret, parseClaudeMemory, type ClaudeMemoryFile, type ComponentStatus, type Config, type Project } from "@rootdeck/shared";
 import type { Journal } from "../activity.ts";
 import { run } from "../exec.ts";
 import { readJson, writeFileAtomic } from "../fsutil.ts";
@@ -107,6 +107,9 @@ export class MemoryService {
     const model = input.model ?? p.defaultModel;
     if (model) next.HINDSIGHT_API_LLM_MODEL = model;
     if (input.baseUrl) next.HINDSIGHT_API_LLM_BASE_URL = input.baseUrl;
+    // Hindsight defaults Groq to service_tier "auto", which Groq rejects for orgs
+    // without a paid plan (HTTP 400). "on_demand" is available on every plan.
+    if (p.id === "groq") next.HINDSIGHT_API_LLM_GROQ_SERVICE_TIER = "on_demand";
     if (p.needsKey && !next.HINDSIGHT_API_LLM_API_KEY) throw new Error(`${p.label} requires an API key`);
     await writeFileAtomic(this.envFile(), Object.entries(next).map(([k, v]) => `${k}=${v}`).join("\n") + "\n", 0o600);
     this.opts.journal.audit(actor, "memory.provider.set", p.id, "ok");
@@ -254,6 +257,54 @@ export class MemoryService {
   }
 
   // ---------- import existing knowledge ----------
+  /**
+   * Import Claude Code memory files uploaded from another computer.
+   * Each file becomes one Hindsight document with a stable id derived from its
+   * source folder and name, so importing the same file again replaces it.
+   */
+  async importClaudeMemories(project: Project, source: string, docs: ImportedDocument[], actor: string): Promise<DocumentImportResult> {
+    const result: DocumentImportResult = { imported: [], skipped: [] };
+    for (const d of docs) {
+      const parsed = parseClaudeMemory(d.name, d.content);
+      if (!parsed.body) result.skipped.push({ name: d.name, reason: "empty" });
+      else if (looksSecret(d.content)) result.skipped.push({ name: d.name, reason: "contains a likely secret" });
+      else {
+        const context = `Claude Code memory "${parsed.name}"${parsed.description ? `: ${parsed.description}` : ""}`.slice(0, 500);
+        await this.client.retain(project.memoryBank, `# ${parsed.name}\n\n${parsed.body}`, context, `claude-code-memory:${source}/${d.name}`, {
+          source: `claude-code:${source}/${d.name}`,
+          imported_by: "rootdeck",
+          ...(parsed.type ? { memory_type: parsed.type } : {}),
+        });
+        result.imported.push(d.name);
+      }
+    }
+    this.opts.journal.record("memory", `Imported ${result.imported.length} Claude Code memories into ${project.name}`, { actor, detail: result.skipped.length ? `${result.skipped.length} skipped` : undefined });
+    return result;
+  }
+
+  /** Append general (non-project) memories to the global preferences, skipping ones already there. */
+  async importGlobalPreferences(docs: ImportedDocument[], actor: string): Promise<DocumentImportResult> {
+    const result: DocumentImportResult = { imported: [], skipped: [] };
+    let prefs = await this.getGlobalPreferences();
+    for (const d of docs) {
+      const parsed = parseClaudeMemory(d.name, d.content);
+      if (!parsed.body) result.skipped.push({ name: d.name, reason: "empty" });
+      else if (looksSecret(d.content)) result.skipped.push({ name: d.name, reason: "contains a likely secret" });
+      else if (prefs.includes(parsed.body)) result.skipped.push({ name: d.name, reason: "already in the global preferences" });
+      else {
+        const next = (prefs ? `${prefs}\n\n` : "") + globalPreferenceSection(parsed);
+        if (next.length > 20_000) {
+          result.skipped.push({ name: d.name, reason: "global preferences would exceed 20000 characters" });
+          continue;
+        }
+        prefs = next;
+        result.imported.push(d.name);
+      }
+    }
+    if (result.imported.length) await this.setGlobalPreferences(prefs, actor);
+    return result;
+  }
+
   /** Import Markdown knowledge (docs, ADRs, AGENTS.md, CLAUDE.md, Obsidian vaults) into a project's bank. */
   async importMarkdown(project: Project, dir: string, actor: string): Promise<{ imported: number; skipped: number }> {
     const root = path.resolve(dir);
@@ -293,7 +344,19 @@ export class MemoryService {
 
 }
 
-/** Conservative secret detector used before importing files into memory. */
-export function looksSecret(text: string): boolean {
-  return /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bghp_[A-Za-z0-9]{36}\b|\bsk-[A-Za-z0-9_-]{32,}\b|\bxox[baprs]-[A-Za-z0-9-]{10,}/.test(text);
+export { looksSecret };
+
+export interface ImportedDocument {
+  /** File name inside the Claude Code memory folder, e.g. "deploy-notes.md". */
+  name: string;
+  content: string;
+}
+export interface DocumentImportResult {
+  imported: string[];
+  skipped: { name: string; reason: string }[];
+}
+
+/** Section appended to the global preferences for one imported memory file. */
+export function globalPreferenceSection(doc: ClaudeMemoryFile): string {
+  return `### ${doc.name}${doc.description ? `\n_${doc.description}_` : ""}\n\n${doc.body}`;
 }
