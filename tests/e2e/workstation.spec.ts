@@ -30,9 +30,14 @@ test("starts and reattaches to a live terminal after losing connectivity", async
   await page.getByRole("combobox", { name: "Agent", exact: true }).selectOption("shell");
   const name = `Browser session ${testInfo.project.name}`;
   await page.getByLabel("Name", { exact: true }).fill(name);
+  const created = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/v1/sessions" && response.request().method() === "POST",
+    { timeout: 25_000 },
+  );
   await page.getByRole("button", { name: "Start session", exact: true }).click();
-  await expect(page).toHaveURL(/\/terminal\/\?session=/);
-  await expect(page.getByText("Attached", { exact: true })).toBeVisible();
+  expect((await created).status()).toBe(201);
+  await expect(page).toHaveURL(/\/terminal\/\?session=/, { timeout: 15_000 });
+  await expect(page.getByText("Attached", { exact: true })).toBeVisible({ timeout: 15_000 });
   const url = page.url();
   const sessionId = new URL(url).searchParams.get("session");
   const output = async () => {

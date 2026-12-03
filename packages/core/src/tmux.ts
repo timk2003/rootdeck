@@ -38,10 +38,14 @@ const FORMAT = [
 export function parsePanes(out: string): TmuxPane[] {
   return out
     .split("\n")
-    .filter(Boolean)
-    .map((l) => {
-      const f = l.split(SEP);
-      return {
+    .flatMap((line) => {
+      // tmux 3.4 writes control bytes using vis(3). Newer builds can return the byte itself.
+      const separator = line.includes(SEP) ? SEP : "\\037";
+      const fields = line.split(separator);
+      if (fields.length < FORMAT.split(SEP).length) return [];
+      const f = [...fields.slice(0, 10), fields.slice(10, -3).join(separator), ...fields.slice(-3)];
+      if (![2, 3, 4, 5, 6, 8].every((index) => /^\d+$/.test(f[index] ?? ""))) return [];
+      return [{
         session: f[0]!,
         sessionId: f[1]!,
         created: Number(f[2]),
@@ -56,7 +60,7 @@ export function parsePanes(out: string): TmuxPane[] {
         dead: f[11] === "1",
         deadStatus: f[12] ? Number(f[12]) : null,
         rdSessionId: f[13] ? f[13] : null,
-      };
+      }];
     });
 }
 

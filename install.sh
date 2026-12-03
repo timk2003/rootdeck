@@ -103,7 +103,7 @@ else
     chown -R rootdeck-build:rootdeck-build "$stage"
     runuser -u rootdeck-build -- env -i HOME="$build/home" PATH="$build/home/node_modules/.bin:$PREFIX/node/bin:/usr/bin:/bin" \
       npm_config_cache=/var/cache/rootdeck-build/npm npm_config_nodedir="$PREFIX/node" \
-      /bin/bash -c 'set -e; cd "$1"; npm install --prefix "$HOME" pnpm@10.20.0; pnpm install --frozen-lockfile --store-dir /var/cache/rootdeck-build/pnpm; pnpm typecheck; NEXT_TELEMETRY_DISABLED=1 pnpm build' bash "$stage"
+      /bin/bash -c 'set -e; cd "$1"; npm install --prefix "$HOME" pnpm@10.20.0; pnpm install --frozen-lockfile --package-import-method copy --store-dir /var/cache/rootdeck-build/pnpm; pnpm typecheck; NEXT_TELEMETRY_DISABLED=1 pnpm build' bash "$stage"
     build_user_uid=$(id -u rootdeck-build)
     pkill -KILL -u "$build_user_uid" 2>/dev/null || true
     chown -hR root:root "$stage"
@@ -145,7 +145,7 @@ fi
 
 # Agent package lifecycle code runs with workstation permissions.
 if ! as_workstation /bin/bash -c 'command -v claude && command -v codex' >/dev/null; then
-  as_workstation npm install -g --prefix "$ROOTDECK_HOME/.local" @anthropic-ai/claude-code @openai/codex
+  as_workstation npm install -g --allow-scripts=@anthropic-ai/claude-code --prefix "$ROOTDECK_HOME/.local" @anthropic-ai/claude-code @openai/codex
 fi
 
 before=$(readlink -f "$PREFIX/current" 2>/dev/null || true)

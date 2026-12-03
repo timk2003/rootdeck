@@ -315,7 +315,7 @@ export function buildProgram(): Command {
     .description("Update both agent CLIs installed by Rootdeck")
     .action(() => {
       const prefix = path.join(os.homedir(), ".local");
-      return spawnSync("npm", ["install", "-g", "--prefix", prefix, "@anthropic-ai/claude-code", "@openai/codex"], { stdio: "inherit" }).status ?? EXIT.ERROR;
+      return spawnSync("npm", ["install", "-g", "--allow-scripts=@anthropic-ai/claude-code", "--prefix", prefix, "@anthropic-ai/claude-code", "@openai/codex"], { stdio: "inherit" }).status ?? EXIT.ERROR;
     });
   agents
     .command("login <agent>")

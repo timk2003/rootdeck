@@ -139,3 +139,12 @@ describe("tmux / systemd / backup helpers", () => {
     expect(compareVersions("1.0.0", "1.0.0")).toBe(0);
   });
 });
+
+it("reads tmux 3.4 escaped and native delimiters without treating incomplete lines as panes", () => {
+  const fields = ["rd-test", "$1", "1700000000", "1", "1700000001", "0", "0", "1", "123", "bash", "/home/rootdeck/workspace", "0", "", "session-id"];
+  for (const separator of ["\x1f", "\\037"]) {
+    const panes = parsePanes(fields.join(separator) + "\nignored invalid row");
+    expect(panes).toHaveLength(1);
+    expect(panes[0]).toMatchObject({ session: "rd-test", created: 1700000000, path: "/home/rootdeck/workspace", rdSessionId: "session-id" });
+  }
+});
