@@ -487,7 +487,7 @@ export function buildProgram(): Command {
     });
     return EXIT.OK;
   });
-  memory.command("provider <provider>").description("Set the LLM Hindsight uses (openai, anthropic, gemini, groq, openai-compatible, ollama, lmstudio)").option("--model <model>").option("--base-url <url>").option("--key-stdin", "read the API key from stdin").action(async (provider: string, o: any) => {
+  memory.command("provider <provider>").description("Set the LLM Hindsight uses (openai, anthropic, gemini, groq, openrouter, openai-compatible, ollama, lmstudio)").option("--model <model>").option("--base-url <url>").option("--key-stdin", "read the API key from stdin").action(async (provider: string, o: any) => {
     const apiKey = o.keyStdin ? readFileSync(0, "utf8").trim() : process.stdin.isTTY ? (await readSecret("API key (empty to keep / none): ")) || null : null;
     const r = await call("PUT", "/memory/provider", { provider, model: o.model ?? null, apiKey, baseUrl: o.baseUrl ?? null }, 300_000);
     console.log(green(`Memory provider: ${r.status.provider}${r.status.model ? ` (${r.status.model})` : ""}`));

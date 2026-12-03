@@ -15,6 +15,8 @@ export const MEMORY_PROVIDERS = [
   { id: "anthropic", label: "Anthropic", needsKey: true, needsBaseUrl: false, defaultModel: "claude-haiku-5-5" },
   { id: "gemini", label: "Google Gemini", needsKey: true, needsBaseUrl: false, defaultModel: "gemini-2.5-flash" },
   { id: "groq", label: "Groq", needsKey: true, needsBaseUrl: false, defaultModel: null },
+  // Native Hindsight provider; model ids use OpenRouter's "vendor/model" form.
+  { id: "openrouter", label: "OpenRouter", needsKey: true, needsBaseUrl: false, defaultModel: "openai/gpt-oss-120b" },
   { id: "openai-compatible", label: "OpenAI-compatible endpoint", needsKey: false, needsBaseUrl: true, defaultModel: null },
   { id: "ollama", label: "Ollama (local)", needsKey: false, needsBaseUrl: true, defaultModel: null },
   { id: "lmstudio", label: "LM Studio (local)", needsKey: false, needsBaseUrl: true, defaultModel: null },

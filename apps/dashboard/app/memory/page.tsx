@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { ComponentStatus, Project } from "@rootdeck/shared";
-import { Button, ComponentBadge, Empty, ErrorNote, Field, Input, KV, Notice, PageHeader, Panel, Select, Textarea, useAction } from "@/components/ui";
+import { Button, Code, ComponentBadge, Empty, ErrorNote, Field, Input, KV, Notice, PageHeader, Panel, Select, Textarea, useAction } from "@/components/ui";
 import { ago, del, patch, post, put } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 
@@ -42,7 +42,12 @@ function ProviderForm({ status, reload }: { status: MemoryStatus; reload: () => 
     <form className="space-y-3" onSubmit={(event) => void save.run(event)}>
       <Field label="Provider"><Select value={id} onChange={(event) => setId(event.target.value)}>{status.providers.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</Select></Field>
       <div key={id} className="space-y-3">
-        <Field label="Model"><Input name="model" defaultValue={sameProvider ? status.provider.model ?? "" : ""} placeholder={provider?.defaultModel ?? undefined} maxLength={100} /></Field>
+        <Field
+          label="Model"
+          hint={id === "openrouter" ? <>Any model id from <a href="https://openrouter.ai/models" target="_blank" rel="noreferrer" className="underline underline-offset-2">openrouter.ai/models</a>, such as <Code>openai/gpt-oss-120b</Code>. Create the API key under <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer" className="underline underline-offset-2">Settings → Keys</a>.</> : undefined}
+        >
+          <Input name="model" defaultValue={sameProvider ? status.provider.model ?? "" : ""} placeholder={provider?.defaultModel ?? undefined} maxLength={100} />
+        </Field>
         {provider?.needsBaseUrl ? <Field label="Base URL" hint="Use an address reachable from the Hindsight container."><Input name="base" type="url" required defaultValue={sameProvider ? status.provider.baseUrl ?? "" : ""} /></Field> : null}
         {provider?.needsKey || provider?.needsBaseUrl ? <Field label="API key" hint={sameProvider && status.provider.hasKey ? "A key is saved. Leave empty to keep it." : undefined}><Input name="key" type="password" autoComplete="new-password" maxLength={500} required={provider?.needsKey && !(sameProvider && status.provider.hasKey)} /></Field> : null}
       </div>
