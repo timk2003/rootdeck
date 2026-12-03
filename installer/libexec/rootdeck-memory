@@ -1,10 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Hindsight 1.3.0 multi-platform release.
+image=ghcr.io/vectorize-io/hindsight@sha256:469ca4b49bf3863ec383cc0c509483bb58180def7c6ae0e6a592dc27369c9ff5
 case "${1-}" in
   start)
-    if ! docker image inspect ghcr.io/vectorize-io/hindsight:v1.3.0 >/dev/null 2>&1; then
-      docker pull ghcr.io/vectorize-io/hindsight:v1.3.0
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      docker pull "$image"
     fi
     if docker container inspect rootdeck-hindsight >/dev/null 2>&1; then
       docker rm -f rootdeck-hindsight
@@ -14,7 +16,7 @@ case "${1-}" in
       -p 127.0.0.1:8888:8888 -p 127.0.0.1:9999:9999 \
       --env-file /dev/stdin \
       --mount type=volume,source=rootdeck-hindsight,target=/home/hindsight/.pg0 \
-      ghcr.io/vectorize-io/hindsight:v1.3.0
+      "$image"
     ;;
   stop) docker stop -t 75 rootdeck-hindsight ;;
   *) exit 64 ;;
