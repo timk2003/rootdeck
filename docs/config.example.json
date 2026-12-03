@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "user": "rootdeck",
+  "home": "/home/rootdeck",
+  "workspaceRoots": ["/home/rootdeck/workspace"],
+  "daemon": {
+    "listen": "127.0.0.1",
+    "port": 7600,
+    "socket": "/run/rootdeck/rootdeck.sock",
+    "publicOrigin": null
+  },
+  "auth": {
+    "sessionTtlHours": 168,
+    "elevationMinutes": 15,
+    "allowedTailscaleLogins": [],
+    "terminalEnabled": true
+  },
+  "memory": {
+    "enabled": true,
+    "apiUrl": "http://127.0.0.1:8888",
+    "uiUrl": "http://127.0.0.1:9999",
+    "excludePaths": []
+  },
+  "metrics": {
+    "intervalSeconds": 15,
+    "retentionHours": 168
+  },
+  "backup": {
+    "destinations": [],
+    "includeProjects": true,
+    "includeAgentContexts": false,
+    "extraPaths": []
+  }
+}

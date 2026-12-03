@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/opt/rootdeck/node/bin:/home/rootdeck/.local/bin:/usr/local/bin:/usr/bin:/bin
+app=/opt/rootdeck/current
+if (( EUID == 0 )); then
+  case "${1-}" in
+    update)
+      if [[ ${2-} != --check ]]; then
+        exec /bin/bash "$app/installer/update.sh" "${@:2}"
+      fi
+      ;;
+    repair) exec /bin/bash "$app/install.sh" --repair ;;
+    uninstall) exec /bin/bash "$app/installer/uninstall.sh" "${@:2}" ;;
+  esac
+  exec /usr/sbin/runuser -u rootdeck -- /usr/local/bin/rootdeck "$@"
+fi
+exec /opt/rootdeck/node/bin/node "$app/packages/cli/src/main.ts" "$@"

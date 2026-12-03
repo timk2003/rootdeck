@@ -1,0 +1,26 @@
+[Unit]
+Description=Rootdeck workstation
+After=network.target
+
+[Service]
+Type=simple
+User=rootdeck
+Group=rootdeck
+WorkingDirectory=/home/rootdeck
+Environment=HOME=/home/rootdeck
+Environment=PATH=/opt/rootdeck/node/bin:/home/rootdeck/.local/bin:/usr/local/bin:/usr/bin:/bin
+RuntimeDirectory=rootdeck
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+UMask=0077
+ExecStart=/opt/rootdeck/node/bin/node /opt/rootdeck/current/packages/daemon/src/main.ts
+Restart=on-failure
+RestartSec=3s
+KillMode=process
+TimeoutStopSec=15s
+TasksMax=2048
+MemoryHigh=5G
+MemoryMax=7G
+
+[Install]
+WantedBy=multi-user.target

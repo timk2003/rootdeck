@@ -3,7 +3,7 @@ import path from "node:path";
 import type { ComponentStatus, Config, Project } from "@rootdeck/shared";
 import type { Journal } from "../activity.ts";
 import { run } from "../exec.ts";
-import { exists, readJson, writeFileAtomic } from "../fsutil.ts";
+import { readJson, writeFileAtomic } from "../fsutil.ts";
 import { parseEnvFile } from "../backup.ts";
 import type { PrivilegedHelper } from "../privileged.ts";
 import { DEFAULT_MEMORY_DEFENSE, HindsightClient } from "./hindsight.ts";
@@ -291,9 +291,6 @@ export class MemoryService {
     return { imported, skipped };
   }
 
-  async hasComposeStack(): Promise<boolean> {
-    return exists("/opt/rootdeck/memory/compose.yaml");
-  }
 }
 
 /** Conservative secret detector used before importing files into memory. */

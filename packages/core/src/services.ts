@@ -110,8 +110,8 @@ export class ServiceManager {
   async logs(id: string, lines = 200): Promise<string> {
     const u = MANAGED_UNITS.find((x) => x.id === id);
     if (!u) throw new Error("unknown service");
-    // The daemon user is in the systemd-journal group (installer); no root needed.
-    const r = await run("journalctl", ["-u", u.unit, "-n", String(Math.min(lines, 2000)), "--no-pager", "-o", "short-iso"], { timeoutMs: 10_000 });
+    if (!Number.isInteger(lines) || lines < 1) throw new Error("invalid line count");
+    const r = await this.helper.call(["logs", id, String(Math.min(lines, 2000))], 10_000);
     return r.code === 0 ? r.stdout : (r.stderr || "journal not readable").trim();
   }
 }

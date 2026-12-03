@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+case "${1-}" in
+  start)
+    if ! docker image inspect ghcr.io/vectorize-io/hindsight:v1.3.0 >/dev/null 2>&1; then
+      docker pull ghcr.io/vectorize-io/hindsight:v1.3.0
+    fi
+    if docker container inspect rootdeck-hindsight >/dev/null 2>&1; then
+      docker rm -f rootdeck-hindsight
+    fi
+    runuser -u rootdeck -- cat /var/lib/rootdeck/secrets/memory.env | docker run -d --name rootdeck-hindsight --label com.docker.compose.project=rootdeck-memory \
+      --shm-size=1g --stop-timeout=75 --memory=4g --pids-limit=512 \
+      -p 127.0.0.1:8888:8888 -p 127.0.0.1:9999:9999 \
+      --env-file /dev/stdin \
+      --mount type=volume,source=rootdeck-hindsight,target=/home/hindsight/.pg0 \
+      ghcr.io/vectorize-io/hindsight:v1.3.0
+    ;;
+  stop) docker stop -t 75 rootdeck-hindsight ;;
+  *) exit 64 ;;
+esac

@@ -1,0 +1,16 @@
+[Unit]
+Description=Rootdeck Hindsight
+Requires=docker.service
+After=docker.service network-online.target
+ConditionPathExists=/var/lib/rootdeck/secrets/memory.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/rootdeck/current/libexec/rootdeck-memory start
+ExecStop=/opt/rootdeck/current/libexec/rootdeck-memory stop
+TimeoutStartSec=900
+TimeoutStopSec=100
+
+[Install]
+WantedBy=multi-user.target

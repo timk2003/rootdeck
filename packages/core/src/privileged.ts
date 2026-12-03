@@ -14,6 +14,7 @@ export type HelperCommand =
   | ["pg-dump"]
   | ["backup-timer", "install" | "remove", string, string?]
   | ["serve-status"]
+  | ["logs", string, string]
   | ["preview", "on" | "off", string]
   | ["firewall-status"]
   | ["apply-update", string];

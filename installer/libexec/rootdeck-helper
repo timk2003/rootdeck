@@ -1,0 +1,93 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+case "${1-}:${2-}" in
+  service:start|service:stop|service:restart)
+    [[ $# == 3 ]] || exit 64
+    action=$2
+    case "$3" in
+      memory) unit=rootdeck-memory.service ;;
+      daemon) [[ $action == restart ]] || exit 64; unit=rootdeck.service ;;
+      docker) [[ $action == restart ]] || exit 64; unit=docker.service ;;
+      tailscale) [[ $action == restart ]] || exit 64; unit=tailscaled.service ;;
+      *) exit 64 ;;
+    esac
+    if [[ $3 == daemon ]]; then
+      exec systemctl --no-block "$action" "$unit"
+    fi
+    exec systemctl "$action" "$unit"
+    ;;
+  logs:*)
+    [[ $# == 3 && $3 =~ ^[1-9][0-9]{0,3}$ ]] || exit 64
+    (( $3 <= 2000 )) || exit 64
+    case "$2" in
+      daemon) unit=rootdeck.service ;;
+      memory) unit=rootdeck-memory.service ;;
+      docker) unit=docker.service ;;
+      tailscale) unit=tailscaled.service ;;
+      ssh) unit=ssh.service ;;
+      unattended-upgrades) unit=unattended-upgrades.service ;;
+      *) exit 64 ;;
+    esac
+    exec journalctl -u "$unit" -n "$3" --no-pager -o short-iso
+    ;;
+  serve-status:)
+    [[ $# == 1 ]] || exit 64
+    exec tailscale serve status --json
+    ;;
+  preview:on|preview:off)
+    [[ $# == 3 && $3 =~ ^[1-9][0-9]{3,4}$ ]] || exit 64
+    port=$3
+    (( port >= 1024 && port <= 65535 )) || exit 64
+    case "$port" in 2375|2376|5432|7600|8888|9999) exit 64 ;; esac
+    target="http://127.0.0.1:$port"
+    if [[ $2 == on ]]; then
+      runuser -u rootdeck -- /opt/rootdeck/node/bin/node /opt/rootdeck/current/libexec/verify-preview.mjs "$port"
+      exec tailscale serve --bg --https="$port" "$target"
+    fi
+    # Limit removal to a Serve rule with the matching loopback target.
+    tailscale serve status --json | jq -e --arg p "$port" --arg url "$target" \
+      'any((.Web // {} | to_entries[]); (.key | endswith(":" + $p)) and .value.Handlers["/"].Proxy == $url)' >/dev/null
+    exec tailscale serve --https="$port" "$target" off
+    ;;
+  backup-timer:install|backup-timer:remove)
+    [[ $# -ge 3 && $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ ]] || exit 64
+    name="rootdeck-backup-$3.timer"
+    if [[ $2 == remove ]]; then
+      [[ $# == 3 ]] || exit 64
+      if [[ -f /etc/systemd/system/$name ]]; then
+        systemctl disable --now "$name"
+        rm -f -- "/etc/systemd/system/$name"
+        systemctl daemon-reload
+      fi
+      exit
+    fi
+    [[ $# == 4 && $4 =~ ^[a-zA-Z0-9*.,:/+@\ -]{1,100}$ ]] || exit 64
+    systemd-analyze calendar "$4" >/dev/null
+    tmp=$(mktemp /etc/systemd/system/.rootdeck-backup.XXXXXXXX)
+    trap 'rm -f -- "$tmp"' EXIT
+    printf '[Unit]\nDescription=Rootdeck backup schedule (%s)\n\n[Timer]\nOnCalendar=%s\nPersistent=true\nUnit=rootdeck-backup@%s.service\n\n[Install]\nWantedBy=timers.target\n' "$3" "$4" "$3" >"$tmp"
+    chmod 0644 "$tmp"
+    mv -Tf -- "$tmp" "/etc/systemd/system/$name"
+    systemctl daemon-reload
+    systemctl enable "$name"
+    exec systemctl restart "$name"
+    ;;
+  pg-dump:)
+    [[ $# == 1 ]] || exit 64
+    exec docker exec -u hindsight rootdeck-hindsight sh -ec '
+      database_url=${HINDSIGHT_API_DATABASE_URL:-}
+      if [ -z "$database_url" ] || [ "$database_url" = pg0 ]; then
+        pid=$(pgrep -xo postgres)
+        pg_bin=$(dirname "$(readlink "/proc/$pid/exe")")
+        data=$(tr "\\0" "\\n" < "/proc/$pid/cmdline" | sed -n "/^-D$/{n;p;}")
+        [ -n "$data" ]
+        port=$(sed -n "4p" "$data/postmaster.pid")
+        socket=$(sed -n "5p" "$data/postmaster.pid")
+        "$pg_bin/pg_dumpall" -h "${socket:-127.0.0.1}" -p "$port" -U postgres --no-role-passwords
+      else
+        pg_dump --no-owner --no-acl "$database_url"
+      fi'
+    ;;
+  *) exit 64 ;;
+esac
