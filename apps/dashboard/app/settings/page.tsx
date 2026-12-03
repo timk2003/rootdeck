@@ -10,6 +10,7 @@ import { sessionHref } from "@/components/sessions";
 import { ModelPicker } from "@/components/model-picker";
 import { GitHubPanel } from "@/components/github";
 import { LimitMeters, useLimitRefresh } from "@/components/limits";
+import { McpServersPanel } from "@/components/mcp-servers";
 
 interface Settings {
   config: Config;
@@ -164,6 +165,7 @@ export default function SettingsPage() {
           ))}
         </ul>
       </Panel>
+      <McpServersPanel onChange={integrations.reload} />
     </div>
   );
 }

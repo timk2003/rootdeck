@@ -1,0 +1,187 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import type { McpServerEntry, McpServerStatus } from "@rootdeck/shared";
+import { del, get, post } from "@/lib/api";
+import { useApi } from "@/lib/hooks";
+import { Button, Dialog, ErrorNote, Field, Input, Notice, Panel, Select, Textarea, cx, useAction } from "./ui";
+
+type Agent = "claude-code" | "codex";
+const AGENTS: [Agent, string][] = [["claude-code", "Claude Code"], ["codex", "Codex"]];
+
+const STATUS: Record<McpServerStatus, [string, string]> = {
+  connected: ["Connected", "text-ok"],
+  configured: ["Configured", "text-ok"],
+  failed: ["Failed", "text-fail"],
+  "needs-auth": ["Needs sign-in", "text-signal"],
+  pending: ["Pending approval", "text-signal"],
+  disabled: ["Disabled", "text-muted"],
+  unknown: ["Unknown", "text-muted"],
+};
+
+const GROUPS: [McpServerEntry["origin"], string, string][] = [
+  ["custom", "Added servers", "Added here or by hand on the server. Available to every session of the selected agents."],
+  ["catalog", "Catalog", "Enable or disable these under MCP integrations."],
+  ["connector", "claude.ai connectors", "Come with the Claude account and reach Claude Code sessions only. Manage them in claude.ai under Settings → Connectors."],
+];
+
+/** Lines of `KEY=value` or `Header: value` into a record; blank lines are ignored. */
+function pairs(text: string, sep: "=" | ":", what: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const i = line.indexOf(sep);
+    if (i <= 0) throw new Error(`${what}: expected one "name${sep === "=" ? "=" : ": "}value" per line`);
+    out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return out;
+}
+
+function AddServer({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => Promise<void> }) {
+  const [transport, setTransport] = useState<"stdio" | "http" | "sse">("stdio");
+  const add = useAction(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const text = (k: string) => String(form.get(k) ?? "").trim();
+    const agents = AGENTS.map(([id]) => id).filter((id) => form.has(`agent-${id}`));
+    if (!agents.length) throw new Error("Choose at least one agent.");
+    const { result } = await post<{ result: Record<string, string> }>("/mcp/servers", {
+      name: text("name"),
+      transport,
+      ...(transport === "stdio"
+        ? { command: text("command"), args: text("args").split("\n").map((a) => a.trim()).filter(Boolean), env: pairs(text("env"), "=", "Environment") }
+        : { url: text("url"), headers: pairs(text("headers"), ":", "Headers") }),
+      agents,
+    });
+    await onAdded();
+    return result;
+  });
+  const failed = add.result ? Object.values(add.result).some((r) => !r.startsWith("configured")) : false;
+  const close = () => {
+    add.setError(null);
+    onClose();
+  };
+  return (
+    <Dialog open={open} onClose={close} title="Add MCP server">
+      <form className="space-y-3" onSubmit={(event) => void add.run(event)}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Name" hint="Letters, digits, - and _."><Input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,39}" autoComplete="off" /></Field>
+          <Field label="Type">
+            <Select value={transport} onChange={(e) => setTransport(e.target.value as typeof transport)}>
+              <option value="stdio">Local command (stdio)</option>
+              <option value="http">Remote URL (HTTP)</option>
+              <option value="sse">Remote URL (SSE, Claude Code only)</option>
+            </Select>
+          </Field>
+        </div>
+        {transport === "stdio" ? (
+          <>
+            <Field label="Command" hint="Runs as the workstation user, for example npx, uvx or an absolute path. Pin package versions."><Input name="command" required placeholder="npx" autoComplete="off" /></Field>
+            <Field label="Arguments" hint="One per line."><Textarea name="args" className="min-h-20 font-mono text-[13px]" placeholder={"-y\n@scope/server@1.2.3"} /></Field>
+            <Field label="Environment variables" hint="One KEY=value per line, for API keys and settings."><Textarea name="env" className="min-h-20 font-mono text-[13px]" placeholder="API_KEY=…" autoComplete="off" spellCheck={false} /></Field>
+          </>
+        ) : (
+          <>
+            <Field label="URL"><Input name="url" type="url" required placeholder="https://example.com/mcp" autoComplete="off" /></Field>
+            <Field label="Headers" hint={<>One <code>Name: value</code> per line, for example <code>Authorization: Bearer …</code>. Servers that need an OAuth sign-in work better as claude.ai connectors.</>}>
+              <Textarea name="headers" className="min-h-20 font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+            </Field>
+          </>
+        )}
+        <fieldset className="space-y-1.5">
+          <legend className="text-[13px] font-medium">Agents</legend>
+          <div className="flex flex-wrap gap-4">
+            {AGENTS.map(([id, label]) => (
+              <label key={id} className="flex items-center gap-2"><input type="checkbox" name={`agent-${id}`} defaultChecked /> {label}</label>
+            ))}
+          </div>
+        </fieldset>
+        <p className="text-[12.5px] text-muted">Values are stored in the agents&apos; own configuration files in the workstation user&apos;s home directory, readable only by that user. Every session of the selected agents can use the server.</p>
+        <ErrorNote error={add.error} />
+        {add.result ? (
+          <Notice tone={failed ? "signal" : "ok"}>
+            {AGENTS.filter(([id]) => add.result![id]).map(([id, label]) => <span key={id} className="block">{label}: {add.result![id]}</span>)}
+          </Notice>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={close}>{add.result ? "Close" : "Cancel"}</Button>
+          <Button type="submit" variant="primary" busy={add.busy}>Add server</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function ServerRow({ server, onRemove, busy }: { server: McpServerEntry; onRemove: () => void; busy: boolean }) {
+  const details = [server.envKeys.length ? `env: ${server.envKeys.join(", ")}` : "", server.headerKeys.length ? `headers: ${server.headerKeys.join(", ")}` : ""].filter(Boolean).join(" · ");
+  return (
+    <li className="flex flex-wrap items-start justify-between gap-3 py-3">
+      <div className="min-w-0 space-y-0.5">
+        <p className="font-medium">{server.origin === "connector" ? server.name.replace(/^claude\.ai /, "") : server.name}</p>
+        {server.target ? <p className="break-all font-mono text-xs text-muted">{server.target}</p> : null}
+        {details ? <p className="text-[12.5px] text-muted">{details}</p> : null}
+        <p className="flex flex-wrap gap-x-4 text-[12.5px]">
+          {AGENTS.filter(([id]) => server.agents[id]).map(([id, label]) => {
+            const s = server.agents[id]!;
+            const [text, tone] = STATUS[s.status];
+            return <span key={id} title={s.detail}>{label}: <span className={cx("font-medium", tone)}>{text}</span></span>;
+          })}
+        </p>
+      </div>
+      {server.removable ? <Button size="sm" variant="danger" busy={busy} onClick={onRemove}>Remove</Button> : null}
+    </li>
+  );
+}
+
+/** Every MCP server the agents load, with a form to add servers outside the catalog. */
+export function McpServersPanel({ onChange }: { onChange?: () => Promise<void> }) {
+  const servers = useApi<{ servers: McpServerEntry[] }>("/mcp/servers");
+  const [adding, setAdding] = useState(false);
+  const refresh = useAction(async () => servers.set(await get<{ servers: McpServerEntry[] }>("/mcp/servers?refresh=1")));
+  const remove = useAction(async (name: string) => {
+    await del(`/mcp/servers/${encodeURIComponent(name)}`);
+    await servers.reload();
+    await onChange?.();
+  });
+  const list = servers.data?.servers ?? [];
+  return (
+    <Panel
+      title="MCP servers"
+      aside={
+        <span className="flex gap-3">
+          <button type="button" className="hover:text-ink disabled:opacity-50" disabled={refresh.busy || servers.loading} onClick={() => void refresh.run()}>{refresh.busy ? "Checking…" : "Check again"}</button>
+          <button type="button" className="hover:text-ink" onClick={() => setAdding(true)}>Add server</button>
+        </span>
+      }
+    >
+      <ErrorNote error={servers.error ?? refresh.error ?? remove.error} />
+      {!servers.data && servers.loading ? <p className="text-muted">Asking the agents for their servers. This takes a few seconds while Claude Code checks each connection.</p> : null}
+      <div className="space-y-5">
+        {GROUPS.map(([origin, title, hint]) => {
+          const items = list.filter((s) => s.origin === origin);
+          if (!items.length && origin !== "custom") return null;
+          return (
+            <section key={origin}>
+              <h3 className="text-[13px] font-semibold">{title}</h3>
+              <p className="text-[12.5px] text-muted">{hint}</p>
+              {items.length ? (
+                <ul className="divide-y divide-rule">
+                  {items.map((s) => (
+                    <ServerRow
+                      key={s.name}
+                      server={s}
+                      busy={remove.busy}
+                      onRemove={() => { if (window.confirm(`Remove ${s.name} from ${AGENTS.filter(([id]) => s.agents[id]).map(([, l]) => l).join(" and ")}?`)) void remove.run(s.name); }}
+                    />
+                  ))}
+                </ul>
+              ) : servers.data ? <p className="py-3 text-muted">No servers added yet.</p> : null}
+            </section>
+          );
+        })}
+      </div>
+      <AddServer open={adding} onClose={() => setAdding(false)} onAdded={async () => { await servers.reload(); await onChange?.(); }} />
+    </Panel>
+  );
+}

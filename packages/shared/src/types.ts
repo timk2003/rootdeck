@@ -317,3 +317,18 @@ export interface McpIntegration {
 export interface ApiError {
   error: { code: string; message: string; details?: unknown };
 }
+
+/** One MCP server as an agent sees it: catalog, added in Rootdeck or by hand, or a claude.ai connector. */
+export type McpServerStatus = "connected" | "failed" | "needs-auth" | "pending" | "disabled" | "configured" | "unknown";
+export interface McpServerEntry {
+  name: string;
+  origin: "catalog" | "custom" | "connector";
+  transport: "stdio" | "http" | "sse" | "unknown";
+  /** Command line or URL. Environment and header values are never included. */
+  target: string;
+  envKeys: string[];
+  headerKeys: string[];
+  agents: Partial<Record<"claude-code" | "codex", { status: McpServerStatus; detail?: string }>>;
+  /** Catalog entries are toggled in the catalog; connectors are managed on claude.ai. */
+  removable: boolean;
+}

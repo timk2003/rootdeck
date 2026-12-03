@@ -77,6 +77,21 @@ const SettingsPatch = z
   .partial()
   .strict();
 
+const McpName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/, "letters, digits, - and _ only");
+const NoNewline = z.string().max(4000).regex(/^[^\r\n\0]*$/, "must be a single line");
+const CustomMcpBody = z
+  .object({
+    name: McpName,
+    transport: z.enum(["stdio", "http", "sse"]),
+    command: NoNewline.min(1).optional(),
+    args: z.array(NoNewline).max(50).default([]),
+    url: z.string().max(2000).regex(/^https:\/\/[^\s]+$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/, "use https:// (http:// only for localhost)").optional(),
+    env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/, "invalid variable name"), NoNewline).default({}),
+    headers: z.record(z.string().regex(/^[A-Za-z0-9-]{1,100}$/, "invalid header name"), NoNewline).default({}),
+    agents: z.array(z.enum(["claude-code", "codex"])).min(1),
+  })
+  .refine((v) => (v.transport === "stdio" ? Boolean(v.command) : Boolean(v.url)), { message: "stdio servers need a command, HTTP servers a URL" });
+
 const DestinationInput = BackupDestinationSchema.extend({
   secrets: z
     .object({
@@ -607,6 +622,21 @@ export function buildApi(ws: Workstation, hub: Hub) {
 
   // ---------- MCP ----------
   api.get("/mcp", async (c) => c.json({ integrations: await ws.mcp.list(), catalogSize: MCP_CATALOG.length }));
+  api.get("/mcp/servers", async (c) => c.json({ servers: await ws.mcp.servers({ refresh: c.req.query("refresh") === "1" }) }));
+  api.post("/mcp/servers", async (c) => {
+    requireElevation(ws, c);
+    const input = await body(c, CustomMcpBody);
+    const r = await ws.mcp.addCustom(input);
+    ws.journal.audit(c.get("actor"), "mcp.add", input.name, "ok", JSON.stringify({ transport: input.transport, agents: input.agents, env: Object.keys(input.env), headers: Object.keys(input.headers), result: r }));
+    return c.json({ result: r });
+  });
+  api.delete("/mcp/servers/:name", async (c) => {
+    requireElevation(ws, c);
+    const name = param(c, "name", McpName);
+    const r = await ws.mcp.removeCustom(name);
+    ws.journal.audit(c.get("actor"), "mcp.remove", name, "ok", JSON.stringify(r));
+    return c.json({ result: r });
+  });
   api.post("/mcp/:id/:action", async (c) => {
     requireElevation(ws, c);
     const id = param(c, "id");
