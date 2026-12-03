@@ -4,7 +4,7 @@ import { estimateCost, normalizeModel, priceFor } from "../src/usage/pricing.ts"
 import { cpuPercent, parseDiskstats, parseMeminfo, parseMounts, parseNetDev, parseProcStat } from "../src/system/metrics.ts";
 import { parsePorcelainV2, parseWorktrees, redactUrl } from "../src/git.ts";
 import { parsePanes } from "../src/tmux.ts";
-import { parseSystemctlShow } from "../src/services.ts";
+import { parseSystemctlShow, parseSystemctlTimestamp } from "../src/services.ts";
 import { parseEnvFile, resticArgsFor, validateRepository } from "../src/backup.ts";
 import { compareVersions } from "../src/workstation.ts";
 
@@ -122,6 +122,12 @@ describe("tmux / systemd / backup helpers", () => {
   });
   it("parses systemctl show", () => {
     expect(parseSystemctlShow("ActiveState=active\nSubState=running\nMemoryCurrent=123\n")).toEqual({ ActiveState: "active", SubState: "running", MemoryCurrent: "123" });
+  });
+  it("uses systemd's Unix timestamps and tolerates missing or invalid values", () => {
+    expect(parseSystemctlTimestamp("@1796315871")).toBe("2026-12-03T16:37:51.000Z");
+    for (const value of [undefined, "", "n/a", "Thu 2026-12-03 17:37:51 CET", "@9000000000000"]) {
+      expect(parseSystemctlTimestamp(value)).toBeNull();
+    }
   });
   it("validates repositories and builds sftp args without secrets on argv", () => {
     expect(validateRepository({ kind: "hetzner-storagebox", repository: "sftp:u123456@u123456.your-storagebox.de:/rootdeck" })).toBeNull();

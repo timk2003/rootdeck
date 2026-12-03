@@ -31,6 +31,13 @@ export function parseSystemctlShow(out: string): Record<string, string> {
   return res;
 }
 
+export function parseSystemctlTimestamp(value: string | undefined): string | null {
+  const seconds = /^@(-?\d+)$/.exec(value ?? "")?.[1];
+  if (seconds === undefined) return null;
+  const date = new Date(Number(seconds) * 1000);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
 function unitState(p: Record<string, string>, optional: boolean): ComponentState {
   if (p.LoadState === "not-found") return optional ? "disabled" : "failed";
   if (p.ActiveState === "active") return "ok";
@@ -57,7 +64,7 @@ export class ServiceManager {
         out.push({ id: u.id, name: u.name, kind: "systemd", unit: u.unit, state: "unknown", activeState: null, detail: "systemd not available on this host", memoryBytes: null, since: null, actions: [] });
         continue;
       }
-      const r = await run("systemctl", ["show", u.unit, "--no-pager", "--property=LoadState,ActiveState,SubState,UnitFileState,MemoryCurrent,ActiveEnterTimestamp"], { timeoutMs: 5000 });
+      const r = await run("systemctl", ["--timestamp=unix", "show", u.unit, "--no-pager", "--property=LoadState,ActiveState,SubState,UnitFileState,MemoryCurrent,ActiveEnterTimestamp"], { timeoutMs: 5000 });
       const p = parseSystemctlShow(r.stdout);
       const mem = Number(p.MemoryCurrent);
       out.push({
@@ -68,7 +75,7 @@ export class ServiceManager {
         state: unitState(p, Boolean(u.optional)),
         activeState: p.ActiveState ? `${p.ActiveState} (${p.SubState ?? "?"})` : null,
         memoryBytes: Number.isFinite(mem) && mem < 2 ** 60 ? mem : null,
-        since: p.ActiveEnterTimestamp && p.ActiveEnterTimestamp !== "n/a" ? new Date(p.ActiveEnterTimestamp).toISOString() : null,
+        since: parseSystemctlTimestamp(p.ActiveEnterTimestamp),
         actions: p.LoadState === "not-found" ? [] : u.actions,
       });
     }
