@@ -5,15 +5,16 @@ import { useState } from "react";
 import type { Project } from "@rootdeck/shared";
 import { post } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
+import { GitHubRepoPicker } from "@/components/github";
 import { Button, Dialog, Empty, ErrorNote, Field, Input, Notice, PageHeader, Tabs, useAction } from "@/components/ui";
 
-type Mode = "clone" | "create" | "register";
+type Mode = "github" | "clone" | "create" | "register";
 
 export default function ProjectsPage() {
   const list = useApi<{ projects: Project[] }>("/projects");
   const settings = useApi<{ config: { workspaceRoots: string[] } }>("/settings");
   const [adding, setAdding] = useState(false);
-  const [mode, setMode] = useState<Mode>("clone");
+  const [mode, setMode] = useState<Mode>("github");
   const [url, setUrl] = useState("");
   const [dir, setDir] = useState("");
   const [name, setName] = useState("");
@@ -87,29 +88,38 @@ export default function ProjectsPage() {
             <Button variant="ghost" onClick={() => setAdding(false)}>
               Cancel
             </Button>
-            <Button
-              variant="primary"
-              busy={add.busy}
-              onClick={async () => {
-                if (await add.run()) {
-                  setAdding(false);
-                  setUrl("");
-                  setName("");
-                  setPath("");
-                  setDir("");
-                  await list.reload();
-                }
-              }}
-            >
-              {{ clone: "Clone repository", create: "Create repository", register: "Register repository" }[mode]}
-            </Button>
+            {mode === "github" ? null : (
+              <Button
+                variant="primary"
+                busy={add.busy}
+                onClick={async () => {
+                  if (await add.run()) {
+                    setAdding(false);
+                    setUrl("");
+                    setName("");
+                    setPath("");
+                    setDir("");
+                    await list.reload();
+                  }
+                }}
+              >
+                {{ clone: "Clone repository", create: "Create repository", register: "Register repository" }[mode]}
+              </Button>
+            )}
           </>
         }
       >
-        <Tabs<Mode> value={mode} onChange={setMode} tabs={[["clone", "Clone"], ["create", "New"], ["register", "Existing folder"]]} />
-        {mode === "clone" ? (
+        <Tabs<Mode> value={mode} onChange={setMode} tabs={[["github", "GitHub"], ["clone", "Clone URL"], ["create", "New"], ["register", "Existing folder"]]} />
+        {mode === "github" ? (
+          <GitHubRepoPicker
+            onImported={async () => {
+              setAdding(false);
+              await list.reload();
+            }}
+          />
+        ) : mode === "clone" ? (
           <>
-            <Field label="Repository URL" hint="https://, ssh:// or git@host:path. Private repositories use the SSH key or credential helper configured for your workstation user.">
+            <Field label="Repository URL" hint="https://, ssh:// or git@host:path. Private GitHub repositories use the account connected in Settings; other hosts use the SSH key or credential helper of your workstation user.">
               <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="git@github.com:you/app.git" autoFocus />
             </Field>
             <Field label="Folder name" hint={`Optional. Cloned into ${roots[0] ?? "the workspace"}.`}>

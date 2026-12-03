@@ -98,6 +98,12 @@ export const ConfigSchema = z.object({
       muted: z.array(z.string()).default([]),
     })
     .default({ webhookUrl: null, diskFreePercentWarning: 10, muted: [] }),
+  github: z
+    .object({
+      /** Client id of the user's own GitHub OAuth App (device flow enabled). Not a secret. */
+      clientId: z.string().regex(/^[\w.-]{1,100}$/).nullable().default(null),
+    })
+    .default({ clientId: null }),
   updates: z
     .object({
       channel: z.enum(["stable", "experimental"]).default("stable"),

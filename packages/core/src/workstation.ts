@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { BRAND, type AgentInfo, type ComponentStatus, type Config, type Notification } from "@rootdeck/shared";
+import { BRAND, type AgentInfo, type AgentModel, type ComponentStatus, type Config, type Notification } from "@rootdeck/shared";
 import { Journal } from "./activity.ts";
 import { AGENTS } from "./agents/index.ts";
 import { AuthService } from "./auth.ts";
@@ -8,6 +8,7 @@ import { BackupManager } from "./backup.ts";
 import { ConfigStore } from "./config.ts";
 import { openDb, type DB, kvGet, kvSet } from "./db.ts";
 import { run } from "./exec.ts";
+import { GitHubService } from "./github.ts";
 import { McpManager } from "./mcp.ts";
 import { MemoryService } from "./memory/service.ts";
 import { resolvePaths, type Paths } from "./paths.ts";
@@ -40,6 +41,7 @@ export class Workstation {
   readonly memory: MemoryService;
   readonly mcp: McpManager;
   readonly previews: PreviewManager;
+  readonly github: GitHubService;
   private agentCache: { at: number; data: AgentInfo[] } | null = null;
 
   readonly paths: Paths;
@@ -67,6 +69,7 @@ export class Workstation {
     this.memory = new MemoryService({ cfg, home: paths.home, secretsDir: paths.secretsDir, helper: this.helper, journal: this.journal, projects: () => this.projects.list() });
     this.mcp = new McpManager(db, paths.home);
     this.previews = new PreviewManager(this.helper, this.journal);
+    this.github = new GitHubService({ clientId: () => cfg().github.clientId, secretsDir: paths.secretsDir, home: paths.home, version: VERSION, journal: this.journal });
     this.journal.setWebhook((n) => void this.deliverWebhook(n));
   }
 
@@ -119,6 +122,18 @@ export class Workstation {
       }),
     );
     this.agentCache = { at: Date.now(), data };
+    return data;
+  }
+
+  private modelCache = new Map<string, { at: number; data: AgentModel[] }>();
+  /** Models an agent can start with; cached because Codex fetches its catalog online. */
+  async agentModels(id: string, force = false): Promise<AgentModel[]> {
+    const adapter = AGENTS[id];
+    if (!adapter) return [];
+    const hit = this.modelCache.get(id);
+    if (!force && hit && Date.now() - hit.at < 10 * 60_000) return hit.data;
+    const data = await adapter.models(this.paths.home).catch(() => []);
+    if (data.length) this.modelCache.set(id, { at: Date.now(), data });
     return data;
   }
 

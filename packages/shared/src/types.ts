@@ -42,6 +42,37 @@ export interface AgentInfo {
   capabilities: AgentCapability[];
 }
 
+/** A model the agent can be started with, as offered by the dashboard. */
+export interface AgentModel {
+  id: string;
+  label: string;
+  description?: string;
+  /** "alias" always resolves to the newest model of a family. */
+  kind: "alias" | "model";
+}
+
+// ---------- GitHub ----------
+export interface GitHubStatus {
+  connected: boolean;
+  login: string | null;
+  scopes: string[];
+  method: "device" | "token" | null;
+  /** OAuth App client id used for the device flow; null until configured. */
+  clientId: string | null;
+  pending: { userCode: string; verificationUri: string; expiresAt: string } | null;
+  error: string | null;
+}
+
+export interface GitHubRepo {
+  fullName: string;
+  private: boolean;
+  description: string | null;
+  cloneUrl: string;
+  pushedAt: string | null;
+  /** Project id when this repository is already registered. */
+  projectId: string | null;
+}
+
 export type AgentCapability =
   | "install"
   | "version"

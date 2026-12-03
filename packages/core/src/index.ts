@@ -9,6 +9,7 @@ export * from "./auth.ts";
 export * from "./git.ts";
 export * from "./tmux.ts";
 export * from "./projects.ts";
+export * from "./github.ts";
 export * from "./sessions.ts";
 export * from "./services.ts";
 export * from "./backup.ts";

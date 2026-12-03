@@ -7,6 +7,8 @@ import { Button, Code, ErrorNote, Field, Input, KV, Notice, PageHeader, Panel, T
 import { get, patch, post, put } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { sessionHref } from "@/components/sessions";
+import { ModelPicker } from "@/components/model-picker";
+import { GitHubPanel } from "@/components/github";
 
 interface Settings {
   config: Config;
@@ -25,6 +27,7 @@ const field = (form: FormData, key: string) => String(form.get(key) ?? "").trim(
 
 function AgentCard({ agent, settings, reload }: { agent: AgentInfo; settings: Config["agents"][string] | undefined; reload: () => Promise<void> }) {
   const router = useRouter();
+  const [model, setModel] = useState(settings?.defaultModel ?? "");
   const action = useAction(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -46,7 +49,7 @@ function AgentCard({ agent, settings, reload }: { agent: AgentInfo; settings: Co
       <form className="space-y-3" onSubmit={(event) => void action.run(event)}>
         <KV items={[["Installation", agent.installed ? agent.binary : "Unavailable"], ["Sign-in", agent.auth], ["Memory hooks", agent.memoryIntegration]]} />
         {agent.authDetail ? <p className="text-muted">{agent.authDetail}</p> : null}
-        <Field label="Default model" hint="Leave empty to use the agent's default."><Input name="model" defaultValue={settings?.defaultModel ?? ""} maxLength={100} /></Field>
+        <Field label="Default model" hint="Used for new sessions unless a session picks its own model."><ModelPicker agent={agent.id} name="model" value={model} onChange={setModel} /></Field>
         <Field label="Subscription label"><Input name="plan" defaultValue={settings?.planLabel ?? ""} maxLength={60} /></Field>
         <Field label="Monthly subscription cost (USD)"><Input name="price" type="number" step="0.01" min={0} defaultValue={settings?.subscriptionMonthlyUsd ?? ""} /></Field>
         <label className="flex items-center gap-2"><input name="enabled" type="checkbox" defaultChecked={settings?.enabled ?? true} /> Allow new agent sessions</label>
@@ -124,6 +127,7 @@ export default function SettingsPage() {
           </Panel>
         ) : null}
         <div className="space-y-4">
+          <GitHubPanel />
           <Panel title="Dashboard password">
             <form className="space-y-3" onSubmit={(event) => void password.run(event)}>
               <Field label="Current password"><Input name="current" type="password" autoComplete="current-password" required /></Field>

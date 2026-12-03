@@ -1,7 +1,34 @@
 import { randomUUID } from "node:crypto";
-import type { AgentInfo } from "@rootdeck/shared";
+import type { AgentInfo, AgentModel } from "@rootdeck/shared";
 import { run, which } from "../exec.ts";
+import { BUILTIN_PRICES } from "../usage/pricing.ts";
 import { userBinDirs, type AgentAdapter, type LaunchOptions } from "./adapter.ts";
+
+/** Aliases documented by `claude --help` ("Use an alias for the latest model"). */
+const CLAUDE_ALIASES: AgentModel[] = [
+  { id: "fable", label: "Fable (latest)", kind: "alias" },
+  { id: "opus", label: "Opus (latest)", kind: "alias" },
+  { id: "sonnet", label: "Sonnet (latest)", kind: "alias" },
+  { id: "haiku", label: "Haiku (latest)", kind: "alias" },
+];
+
+/** "claude-opus-5-5" -> "Opus 5.5" */
+export function claudeModelLabel(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+(?:-\d+)?)$/.exec(id);
+  if (!m) return id;
+  return `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]!.replace("-", ".")}`;
+}
+
+/**
+ * Claude Code has no command that lists models, so the choices are the
+ * documented aliases plus the full model ids rootdeck knows prices for.
+ */
+export function claudeModels(): AgentModel[] {
+  const full = Object.keys(BUILTIN_PRICES)
+    .filter((id) => id.startsWith("claude-") && !id.includes("mythos"))
+    .map((id): AgentModel => ({ id, label: claudeModelLabel(id), kind: "model" }));
+  return [...CLAUDE_ALIASES, ...full];
+}
 
 /**
  * Claude Code adapter.
@@ -74,5 +101,9 @@ export const claudeAdapter: AgentAdapter = {
     if (opts.model) argv.push("--model", opts.model);
     argv.push(...opts.extraArgs);
     return { argv, agentSessionId, env: {} };
+  },
+
+  async models() {
+    return claudeModels();
   },
 };

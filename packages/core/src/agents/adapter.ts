@@ -1,4 +1,4 @@
-import type { AgentCapability, AgentInfo } from "@rootdeck/shared";
+import type { AgentCapability, AgentInfo, AgentModel } from "@rootdeck/shared";
 
 export interface LaunchOptions {
   cwd: string;
@@ -27,6 +27,8 @@ export interface AgentAdapter {
   capabilities: AgentCapability[];
   detect(home: string): Promise<AgentInfo>;
   launch(opts: LaunchOptions): Launch;
+  /** Models offered as choices in the dashboard. Best effort: never throws. */
+  models(home: string): Promise<AgentModel[]>;
   /** Human-readable authentication instructions (never automated). */
   authInstructions: string[];
   installInstructions: string[];

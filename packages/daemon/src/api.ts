@@ -258,6 +258,10 @@ export function buildApi(ws: Workstation, hub: Hub) {
     hub.kick();
     return c.json({ session }, 201);
   });
+  api.get("/agents/:agent/models", async (c) => {
+    const agent = param(c, "agent", z.enum(["claude-code", "codex"]));
+    return c.json({ models: await ws.agentModels(agent, c.req.query("refresh") === "1") });
+  });
 
   // ---------- sessions ----------
   api.get("/sessions", async (c) => c.json({ sessions: await ws.sessions.list({ includeEnded: c.req.query("ended") === "1" }) }));
@@ -335,11 +339,53 @@ export function buildApi(ws: Workstation, hub: Hub) {
   });
   api.post("/projects/clone", async (c) => {
     const { url, directory } = await body(c, CloneProjectInput);
-    const p = await ws.projects.clone(url, directory);
+    const p = await ws.projects.clone(await ws.github.cloneUrl(url), directory);
     ws.journal.record("git", `Cloned ${p.name}`, { actor: c.get("actor"), ref: p.id, detail: p.remote ?? undefined });
     await ws.memory.syncProjects().catch(() => {});
     return c.json({ project: p }, 201);
   });
+  // ---------- github ----------
+  api.get("/github", async (c) => c.json({ status: await ws.github.status() }));
+  api.put("/github/client", async (c) => {
+    requireElevation(ws, c);
+    const { clientId } = await body(c, z.object({ clientId: z.string().trim().regex(/^[\w.-]{1,100}$/, "invalid client id").nullable() }));
+    await ws.config.update((cfg) => { cfg.github = { ...cfg.github, clientId }; });
+    return c.json({ status: await ws.github.status() });
+  });
+  api.post("/github/login", async (c) => {
+    requireElevation(ws, c);
+    try {
+      return c.json({ status: await ws.github.startDeviceLogin(c.get("actor")) });
+    } catch (e) {
+      throw new HttpError(400, "github_login", (e as Error).message);
+    }
+  });
+  api.post("/github/login/cancel", async (c) => {
+    ws.github.cancelLogin();
+    return c.json({ status: await ws.github.status() });
+  });
+  api.post("/github/token", async (c) => {
+    requireElevation(ws, c);
+    const { token } = await body(c, z.object({ token: z.string().trim().regex(/^[\w-]{20,255}$/, "this does not look like a GitHub token") }));
+    try {
+      return c.json({ status: await ws.github.saveToken(token, "token", c.get("actor")) });
+    } catch (e) {
+      throw new HttpError(400, "github_token", (e as Error).message);
+    }
+  });
+  api.delete("/github", async (c) => {
+    requireElevation(ws, c);
+    await ws.github.disconnect(c.get("actor"));
+    return c.json({ status: await ws.github.status() });
+  });
+  api.get("/github/repos", async (c) => {
+    try {
+      return c.json({ repos: await ws.github.repos(ws.projects.list()) });
+    } catch (e) {
+      throw new HttpError(400, "github_repos", (e as Error).message);
+    }
+  });
+
   api.post("/projects/discover", async (c) => {
     const r = await ws.projects.discover();
     if (r.added.length) await ws.memory.syncProjects().catch(() => {});

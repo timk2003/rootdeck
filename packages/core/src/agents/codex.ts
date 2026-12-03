@@ -1,4 +1,4 @@
-import type { AgentInfo } from "@rootdeck/shared";
+import type { AgentInfo, AgentModel } from "@rootdeck/shared";
 import { run, which } from "../exec.ts";
 import { userBinDirs, type AgentAdapter, type LaunchOptions } from "./adapter.ts";
 
@@ -56,4 +56,33 @@ export const codexAdapter: AgentAdapter = {
     argv.push(...opts.extraArgs);
     return { argv, agentSessionId: opts.resumeAgentSessionId, env: {} };
   },
+
+  /** `codex debug models` prints the model catalog the signed-in account can use. */
+  async models(home: string) {
+    const bin = await which("codex", userBinDirs(home));
+    if (!bin) return [];
+    let r = await run(bin, ["debug", "models"], { timeoutMs: 30_000, cwd: home });
+    if (r.code !== 0) r = await run(bin, ["debug", "models", "--bundled"], { timeoutMs: 15_000, cwd: home });
+    return r.code === 0 ? parseCodexModels(r.stdout) : [];
+  },
 };
+
+/** Parse the catalog JSON, keeping only models Codex itself lists in its picker. */
+export function parseCodexModels(json: string): AgentModel[] {
+  try {
+    const raw = JSON.parse(json) as { models?: unknown };
+    const list = Array.isArray(raw.models) ? raw.models : [];
+    return list
+      .filter((m): m is Record<string, unknown> => typeof m === "object" && m !== null)
+      .filter((m) => typeof m.slug === "string" && /^[\w.:-]{1,100}$/.test(m.slug) && m.visibility !== "hide")
+      .sort((a, b) => Number(a.priority ?? 999) - Number(b.priority ?? 999))
+      .map((m): AgentModel => ({
+        id: m.slug as string,
+        label: typeof m.display_name === "string" ? m.display_name : (m.slug as string),
+        description: typeof m.description === "string" ? m.description.slice(0, 200) : undefined,
+        kind: "model",
+      }));
+  } catch {
+    return [];
+  }
+}

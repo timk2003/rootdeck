@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { AgentSession, Project } from "@rootdeck/shared";
 import { post } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
+import { ModelPicker } from "./model-picker";
 import { Button, Dialog, ErrorNote, Field, Input, Select, Toggle, useAction } from "./ui";
 
 export const AGENT_LABEL: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", shell: "Terminal" };
@@ -66,7 +67,7 @@ export function NewSessionDialog({ open, onClose, projectId }: { open: boolean; 
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Agent">
-          <Select value={agent} onChange={(e) => setAgent(e.target.value)}>
+          <Select value={agent} onChange={(e) => { setAgent(e.target.value); setModel(""); }}>
             <option value="claude-code">Claude Code</option>
             <option value="codex">Codex</option>
             <option value="shell">Terminal (shell)</option>
@@ -97,8 +98,8 @@ export function NewSessionDialog({ open, onClose, projectId }: { open: boolean; 
         </Field>
       </div>
       {agent !== "shell" ? (
-        <Field label="Model" hint="Optional. Leave empty to use the agent's default.">
-          <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Use agent default" />
+        <Field label="Model">
+          <ModelPicker key={agent} agent={agent} value={model} onChange={setModel} defaultLabel="Default from settings" />
         </Field>
       ) : null}
       <div className="flex items-start gap-3">
