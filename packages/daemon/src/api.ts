@@ -6,6 +6,7 @@ import { deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { z, ZodError } from "zod";
 import {
+  AgentSettings,
   BackupDestinationSchema,
   ChangePasswordInput,
   CloneProjectInput,
@@ -19,6 +20,7 @@ import {
   RegisterProjectInput,
   RenameSessionInput,
   SendKeysInput,
+  SafeId,
   ServiceActionInput,
   UsageSettingsInput,
   type ComponentStatus,
@@ -33,6 +35,7 @@ import {
   PRICING_AS_OF,
   PRICING_SOURCE,
   resolveInside,
+  resolveExistingInside,
   topProcesses,
   validateRepository,
   type Workstation,
@@ -69,7 +72,7 @@ const SettingsPatch = z
     metrics: z.object({ intervalSeconds: z.number(), retentionHours: z.number() }).partial(),
     notifications: z.object({ webhookUrl: z.string().url().nullable(), diskFreePercentWarning: z.number(), muted: z.array(z.string()) }).partial(),
     updates: z.object({ channel: z.enum(["stable", "experimental"]), checkUrl: z.string().url().nullable() }).partial(),
-    backup: z.object({ includeProjects: z.boolean(), extraPaths: z.array(z.string()), excludes: z.array(z.string()) }).partial(),
+    backup: z.object({ includeProjects: z.boolean(), includeAgentContexts: z.boolean(), extraPaths: z.array(z.string()), excludes: z.array(z.string()) }).partial(),
   })
   .partial()
   .strict();
@@ -81,7 +84,7 @@ const DestinationInput = BackupDestinationSchema.extend({
       AWS_ACCESS_KEY_ID: z.string().max(200).optional(),
       AWS_SECRET_ACCESS_KEY: z.string().max(500).optional(),
       AWS_DEFAULT_REGION: z.string().max(50).optional(),
-      SSH_KEY_FILE: z.string().max(500).optional(),
+      SSH_KEY_FILE: z.string().max(500).regex(/^\/[\w./-]+$/).optional(),
       SSH_PORT: z.string().regex(/^\d{1,5}$/).optional(),
     })
     .default({}),
@@ -230,6 +233,26 @@ export function buildApi(ws: Workstation, hub: Hub) {
   // ---------- agents ----------
   api.get("/agents", async (c) => c.json({ agents: await ws.agents(c.req.query("refresh") === "1") }));
 
+  api.put("/agents/:agent", async (c) => {
+    requireElevation(ws, c);
+    const agent = param(c, "agent", z.enum(["claude-code", "codex"]));
+    const input = await body(c, z.object({
+      enabled: z.boolean(),
+      defaultModel: z.string().max(100).regex(/^[\w.:\-\[\]]+$/).nullable(),
+    }));
+    const config = await ws.config.update((cfg) => { cfg.agents[agent] = { ...AgentSettings.parse(cfg.agents[agent] ?? {}), ...input }; });
+    return c.json({ settings: config.agents[agent] });
+  });
+  api.post("/agents/:agent/login", async (c) => {
+    requireElevation(ws, c);
+    if (!ws.cfg().auth.terminalEnabled) throw new HttpError(403, "terminal_disabled", "Enable the browser terminal or sign in using the CLI");
+    const agent = param(c, "agent", z.enum(["claude-code", "codex"]));
+    const command = agent === "codex" ? ["codex", "login", "--device-auth"] : ["claude", "auth", "login"];
+    const session = await ws.sessions.create(CreateSessionInput.parse({ agent: "shell", name: agent + " sign-in", cwd: ws.paths.home }), c.get("actor"), command);
+    hub.kick();
+    return c.json({ session }, 201);
+  });
+
   // ---------- sessions ----------
   api.get("/sessions", async (c) => c.json({ sessions: await ws.sessions.list({ includeEnded: c.req.query("ended") === "1" }) }));
   api.post("/sessions", async (c) => {
@@ -266,8 +289,8 @@ export function buildApi(ws: Workstation, hub: Hub) {
     ws.journal.audit(c.get("actor"), "session.send-keys", c.req.param("id"), "ok", `${text.length} chars`);
     return c.json({ ok: true });
   });
-  api.delete("/sessions/:id", (c) => {
-    ws.sessions.forget(param(c, "id"));
+  api.delete("/sessions/:id", async (c) => {
+    await ws.sessions.forget(param(c, "id"));
     hub.kick();
     return c.json({ ok: true });
   });
@@ -428,7 +451,7 @@ export function buildApi(ws: Workstation, hub: Hub) {
     const project = ws.projects.get(projectId);
     if (!project) throw new HttpError(404, "not_found", "Unknown project");
     if (project.memoryOptOut) throw new HttpError(409, "opted_out", "Memory is disabled for this project");
-    const dir = resolveInside([...ws.cfg().workspaceRoots, path.join(ws.paths.home, "notes"), path.join(ws.paths.home, "Documents")], p);
+    const dir = await resolveExistingInside([...ws.cfg().workspaceRoots, path.join(ws.paths.home, "notes"), path.join(ws.paths.home, "Documents")], p);
     if (!dir) throw new HttpError(400, "outside_roots", "Import path must be inside a workspace root, ~/notes or ~/Documents");
     return c.json(await ws.memory.importMarkdown(project, dir, c.get("actor")));
   });
@@ -465,7 +488,7 @@ export function buildApi(ws: Workstation, hub: Hub) {
     const dests = await Promise.all(
       ws.cfg().backup.destinations.map(async (d) => ({ ...d, hasPassword: await ws.backups.hasPassword(d.id), running: ws.backups.isRunning(d.id), lastSuccess: ws.backups.lastSuccess(d.id) })),
     );
-    return c.json({ destinations: dests, runs: ws.backups.runs(50), restic: await ws.backups.resticVersion(), settings: { includeProjects: ws.cfg().backup.includeProjects, extraPaths: ws.cfg().backup.extraPaths, excludes: ws.cfg().backup.excludes } });
+    return c.json({ destinations: dests, runs: ws.backups.runs(50), restic: await ws.backups.resticVersion(), settings: { includeProjects: ws.cfg().backup.includeProjects, includeAgentContexts: ws.cfg().backup.includeAgentContexts, extraPaths: ws.cfg().backup.extraPaths, excludes: ws.cfg().backup.excludes } });
   });
   api.put("/backups/destinations", async (c) => {
     requireElevation(ws, c);
@@ -493,7 +516,9 @@ export function buildApi(ws: Workstation, hub: Hub) {
   api.post("/backups/:id/init", async (c) => c.json({ result: await ws.backups.init(param(c, "id")) }));
   api.post("/backups/:id/run", (c) => {
     const id = param(c, "id");
-    void ws.backups.backup(id, c.get("actor")).then(() => hub.kick());
+    if (!ws.cfg().backup.destinations.some((d) => d.id === id)) throw new HttpError(404, "not_found", "Unknown backup destination");
+    if (ws.backups.isRunning(id)) throw new HttpError(409, "running", "A backup is already running for this destination");
+    void ws.backups.backup(id, c.get("actor")).then(() => hub.kick()).catch(() => hub.kick());
     return c.json({ started: true }, 202);
   });
   api.post("/backups/:id/check", async (c) => c.json({ run: await ws.backups.check(param(c, "id"), c.get("actor")) }));
@@ -502,8 +527,9 @@ export function buildApi(ws: Workstation, hub: Hub) {
     requireElevation(ws, c);
     const { snapshot, target, verify } = await body(c, z.object({ snapshot: z.string().max(64), target: z.string().max(4096), verify: z.boolean().default(true) }));
     const t = resolveInside([ws.paths.home], target);
-    if (!t) throw new HttpError(400, "outside_home", "Restore target must be a new directory inside the home directory");
-    return c.json({ run: await ws.backups.restore(param(c, "id"), snapshot, t, c.get("actor"), verify) });
+    const parent = t && await resolveExistingInside([ws.paths.home], path.dirname(t));
+    if (!t || !parent) throw new HttpError(400, "outside_home", "Restore target must be a new directory with an existing parent inside the home directory");
+    return c.json({ run: await ws.backups.restore(param(c, "id", SafeId), snapshot, path.join(parent, path.basename(t)), c.get("actor"), verify) });
   });
 
   // ---------- MCP ----------

@@ -121,6 +121,7 @@ export function authenticate(ws: Workstation): MiddlewareHandler<AppEnv> {
       c.set("actor", "cli");
       return next();
     }
+    if (c.req.path === "/api/v1/health") return next();
     const allow = ws.cfg().auth.allowedTailscaleLogins;
     const tsLogin = tailscaleLogin(c);
     if (allow.length > 0 && (!tsLogin || !allow.includes(tsLogin))) {
@@ -128,6 +129,9 @@ export function authenticate(ws: Workstation): MiddlewareHandler<AppEnv> {
       throw new HttpError(403, "forbidden", "This tailnet identity is not allowed to use the workstation dashboard.");
     }
     const session = ws.auth.lookup(getCookie(c, SESSION_COOKIE));
+    if (session?.tailscaleLogin && session.tailscaleLogin !== tsLogin) {
+      throw new HttpError(403, "forbidden", "The current tailnet identity differs from the identity that signed in.");
+    }
     c.set("session", session);
     c.set("actor", session ? `web${tsLogin ? `:${tsLogin}` : ""}` : "anonymous");
     const mutating = !["GET", "HEAD", "OPTIONS"].includes(c.req.method);

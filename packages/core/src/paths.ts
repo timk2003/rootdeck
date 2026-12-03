@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { BRAND } from "@rootdeck/shared";
@@ -30,7 +31,7 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
     spoolDir: path.join(stateDir, "spool"),
     statuslineDir: path.join(stateDir, "statusline"),
     socket: env[BRAND.env.socket] ?? path.join(BRAND.paths.run, `${BRAND.slug}.sock`),
-    home: env.HOME ?? os.homedir(),
+    home: env.ROOTDECK_HOME ?? env.HOME ?? os.homedir(),
     logDir: env.ROOTDECK_LOG_DIR ?? BRAND.paths.log,
     appDir: env.ROOTDECK_APP_DIR ?? path.join(BRAND.paths.prefix, "current"),
   };
@@ -44,4 +45,13 @@ export function resolveInside(roots: readonly string[], p: string): string | nul
     if (abs === root || abs.startsWith(root + path.sep)) return abs;
   }
   return null;
+}
+
+/** A workspace boundary is evaluated against canonical filesystem paths. */
+export async function resolveExistingInside(roots: readonly string[], target: string): Promise<string | null> {
+  const canonical = await realpath(target).catch(() => null);
+  if (!canonical) return null;
+  const existingRoots = (await Promise.all(roots.map((root) => realpath(root).catch(() => null))))
+    .filter((root): root is string => root !== null);
+  return resolveInside(existingRoots, canonical);
 }

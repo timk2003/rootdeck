@@ -6,20 +6,23 @@
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@10.20.0",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "build": "pnpm -r --filter ./packages/* run build && pnpm --filter dashboard run build",
-    "build:packages": "pnpm -r --filter ./packages/* run build",
+    "build": "pnpm run build:packages && pnpm --filter @rootdeck/dashboard run build",
+    "build:packages": "pnpm -r --filter './packages/*' run build",
     "typecheck": "pnpm -r run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "pnpm --filter dashboard exec playwright test",
-    "lint:shell": "shellcheck -x install.sh installer/*.sh installer/lib/*.sh installer/modules/*.sh scripts/*.sh",
-    "test:installer": "bats tests/installer",
+    "test:e2e": "playwright test",
+    "lint:shell": "shellcheck -S warning -x install.sh installer/*.sh installer/lib/*.sh installer/libexec/rootdeck-* installer/templates/rootdeck scripts/*.sh tests/installer/*.sh",
+    "test:installer": "bash tests/installer/lifecycle.sh",
     "dev:daemon": "node --experimental-strip-types packages/daemon/src/dev.ts",
     "release": "bash scripts/build-release.sh"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.0.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.9.0",

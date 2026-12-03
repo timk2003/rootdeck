@@ -6,7 +6,7 @@ import { AGENTS, adapterForProcess } from "./agents/index.ts";
 import type { DB } from "./db.ts";
 import { currentBranch, ensureWorktree } from "./git.ts";
 import type { Journal } from "./activity.ts";
-import { resolveInside } from "./paths.ts";
+import { resolveExistingInside } from "./paths.ts";
 import type { ProjectRegistry } from "./projects.ts";
 import { CpuTracker, procTable, treeUsage } from "./system/proc.ts";
 import { Tmux, type TmuxPane } from "./tmux.ts";
@@ -49,6 +49,7 @@ const WAITING_NOTIFICATIONS = new Set(["permission_prompt", "elicitation_dialog"
  */
 export function deriveState(row: Pick<SessionRow, "last_event" | "last_event_at" | "ended_at" | "end_reason" | "agent">, pane: TmuxPane | null, nowSec: number): SessionStateInfo {
   if (row.ended_at && !pane) {
+    if (row.end_reason === "disconnected") return { state: "disconnected", confidence: "confirmed", reason: "Terminal process is gone; resume from the saved conversation if available", since: row.ended_at };
     const failed = row.end_reason?.startsWith("exit:") && row.end_reason !== "exit:0";
     return { state: failed ? "failed" : "completed", confidence: "confirmed", reason: row.end_reason ?? "ended", since: row.ended_at };
   }
@@ -164,7 +165,19 @@ export class SessionManager {
         this.db.prepare("UPDATE sessions SET ended_at = ?, end_reason = 'closed' WHERE id = ?").run(new Date().toISOString(), r.id);
         continue;
       }
-      if (r.ended_at && !pane && !opts.includeEnded) continue;
+      if (pane?.dead && !r.ended_at && sessionPanes.every((p) => p.dead)) {
+        const reason = `exit:${pane.deadStatus ?? "unknown"}`;
+        const endedAt = new Date().toISOString();
+        this.db.prepare("UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ?").run(endedAt, reason, r.id);
+        r.ended_at = endedAt;
+        r.end_reason = reason;
+      }
+      if (!pane && !r.ended_at && r.tmux_session && nowSec - Date.parse(r.created_at) / 1000 > 5) {
+        this.db.prepare("UPDATE sessions SET ended_at = ?, end_reason = 'disconnected' WHERE id = ?").run(new Date().toISOString(), r.id);
+        r.ended_at = new Date().toISOString();
+        r.end_reason = "disconnected";
+      }
+      if (r.ended_at && !opts.includeEnded) continue;
       const state = deriveState(r, pane, nowSec);
       this.trackTransition(r, state);
       let resources: AgentSession["resources"] = null;
@@ -210,7 +223,7 @@ export class SessionManager {
     }
   }
 
-  async create(input: CreateSessionInput, actor: string): Promise<AgentSession> {
+  async create(input: CreateSessionInput, actor: string, loginCommand?: readonly string[]): Promise<AgentSession> {
     const cfg = this.cfg();
     let cwd: string;
     let projectId: string | null = null;
@@ -226,11 +239,12 @@ export class SessionManager {
       }
     } else {
       const requested = input.cwd ?? cfg.workspaceRoots[0] ?? cfg.home;
-      const inside = resolveInside([...cfg.workspaceRoots, cfg.home], requested);
+      const inside = await resolveExistingInside([...cfg.workspaceRoots, cfg.home], requested);
       if (!inside) throw new Error("working directory must be inside the home directory or a workspace root");
       cwd = inside;
       projectId = this.projects.byPath(cwd)?.id ?? null;
     }
+    if (!await resolveExistingInside([...cfg.workspaceRoots, cfg.home], cwd)) throw new Error("working directory is outside the workspace roots");
     const st = await stat(cwd).catch(() => null);
     if (!st?.isDirectory()) throw new Error(`working directory does not exist: ${cwd}`);
 
@@ -240,24 +254,24 @@ export class SessionManager {
     const name = input.name ?? `${input.agent === "shell" ? "shell" : input.agent}-${path.basename(cwd)}-${short}`;
     let argv: string[];
     let agentSessionId: string | null = null;
+    let model: string | null = null;
     if (input.agent === "shell") {
-      argv = ["bash", "-l"];
+      argv = loginCommand ? [...loginCommand] : ["bash", "-i"];
     } else {
       const adapter = AGENTS[input.agent];
       if (!adapter) throw new Error(`unsupported agent ${input.agent}`);
       const settings = cfg.agents[input.agent];
       if (settings && !settings.enabled) throw new Error(`${adapter.name} is disabled in settings`);
+      model = input.model ?? settings?.defaultModel ?? null;
       const launch = adapter.launch({
         cwd,
-        model: input.model ?? settings?.defaultModel ?? null,
+        model,
         resumeAgentSessionId: input.resumeAgentSessionId,
         name,
         extraArgs: settings?.extraArgs ?? [],
       });
       agentSessionId = launch.agentSessionId;
-      // Run through a login shell so the user's PATH (mise, ~/.local/bin) applies.
-      // The agent argv is passed as positional parameters: never interpolated into shell code.
-      argv = ["bash", "-lc", 'exec "$@"', "rootdeck-agent", ...launch.argv];
+      argv = launch.argv;
     }
     await this.tmux.newSession({ name: tmuxName, cwd, argv, env: { ROOTDECK_SESSION_ID: id }, rdId: id });
     const branch = input.branch ?? (await currentBranch(cwd));
@@ -265,7 +279,7 @@ export class SessionManager {
       .prepare(
         "INSERT INTO sessions (id, name, agent, project_id, cwd, branch, worktree, model, tmux_session, agent_session_id, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(id, name, input.agent, projectId, cwd, branch, worktree, input.model, tmuxName, agentSessionId, actor === "cli" ? "cli" : "dashboard", new Date().toISOString());
+      .run(id, name, input.agent, projectId, cwd, branch, worktree, model, tmuxName, agentSessionId, actor === "cli" ? "cli" : "dashboard", new Date().toISOString());
     this.journal.record("session", `Started ${input.agent} session ${name}`, { actor, ref: id, detail: cwd });
     return (await this.list()).find((s) => s.id === id)!;
   }
@@ -274,13 +288,19 @@ export class SessionManager {
   async resume(id: string, actor: string): Promise<AgentSession> {
     const r = this.row(id);
     if (!r) throw new Error("unknown session");
-    if (r.tmux_session && (await this.tmux.hasSession(r.tmux_session))) throw new Error("session is still running; attach instead");
+    if (r.tmux_session && (await this.tmux.hasSession(r.tmux_session))) {
+      const panes = (await this.tmux.panes()).filter((pane) => pane.session === r.tmux_session);
+      if (!panes.length || panes.some((pane) => !pane.dead)) throw new Error("session is still running; attach instead");
+      await this.tmux.kill(r.tmux_session);
+    }
     if (r.agent === "shell" || !r.agent_session_id) throw new Error("this session cannot be resumed (agent session id unknown)");
+    if (!await resolveExistingInside([...this.cfg().workspaceRoots, this.cfg().home], r.cwd)) throw new Error("saved working directory is unavailable or outside the workspace roots");
     const adapter = AGENTS[r.agent];
+    if (this.cfg().agents[r.agent]?.enabled === false) throw new Error("agent is disabled in settings");
     if (!adapter) throw new Error("unsupported agent");
     const launch = adapter.launch({ cwd: r.cwd, model: r.model, resumeAgentSessionId: r.agent_session_id, name: r.name, extraArgs: [] });
     const tmuxName = `rd-${randomBytes(3).toString("hex")}`;
-    await this.tmux.newSession({ name: tmuxName, cwd: r.cwd, argv: ["bash", "-lc", 'exec "$@"', "rootdeck-agent", ...launch.argv], env: { ROOTDECK_SESSION_ID: id }, rdId: id });
+    await this.tmux.newSession({ name: tmuxName, cwd: r.cwd, argv: launch.argv, env: { ROOTDECK_SESSION_ID: id }, rdId: id });
     this.db.prepare("UPDATE sessions SET tmux_session = ?, ended_at = NULL, end_reason = NULL, last_event = NULL, last_event_at = NULL WHERE id = ?").run(tmuxName, id);
     this.journal.record("session", `Resumed session ${r.name}`, { actor, ref: id });
     return (await this.list()).find((s) => s.id === id)!;
@@ -308,7 +328,10 @@ export class SessionManager {
   }
 
   /** Remove an ended session from history (does not touch agent transcripts). */
-  forget(id: string) {
+  async forget(id: string) {
+    const row = this.row(id);
+    if (!row?.ended_at) throw new Error("only ended sessions can be removed");
+    if (row.tmux_session) await this.tmux.kill(row.tmux_session);
     this.db.prepare("DELETE FROM sessions WHERE id = ? AND ended_at IS NOT NULL").run(id);
   }
 

@@ -109,6 +109,7 @@ export async function startDaemon(opts: { port?: number; listen?: string; withSo
     await chmod(sock, 0o600);
   }
 
+  ws.db.prepare("UPDATE backup_runs SET status = 'failed', error = 'Interrupted by daemon restart', finished_at = ? WHERE status = 'running'").run(new Date().toISOString());
   ws.system.start();
   ws.usage.start(60_000);
   hub.start();
@@ -122,8 +123,7 @@ export async function startDaemon(opts: { port?: number; listen?: string; withSo
   every(30_000, () => drainSpool(ws));
   every(24 * 3600_000, () => ws.journal.prune(90));
   every(12 * 3600_000, () => ws.checkUpdate());
-  void ws.memory.syncProjects().catch(() => {});
-  void ws.projects.discover().catch(() => {});
+  void ws.projects.discover().catch(() => {}).then(() => ws.memory.syncProjects()).catch(() => {});
 
   ws.journal.record("system", `Daemon ${VERSION} started`, { detail: `listening on ${listen}:${port}` });
   if (!opts.quiet) console.log(`[rootdeck] daemon ${VERSION} listening on http://${listen}:${port}${unix ? ` and ${ws.paths.socket}` : ""}`);

@@ -75,7 +75,7 @@ export function runStreaming(
   opts: ExecOptions = {},
 ): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawn(file, args as string[], { cwd: opts.cwd, env: opts.env ?? process.env, shell: false });
+    const child = spawn(file, args as string[], { cwd: opts.cwd, env: opts.env ?? process.env, shell: false, timeout: opts.timeoutMs });
     const pump = (stream: "stdout" | "stderr") => {
       let buf = "";
       return (chunk: Buffer) => {

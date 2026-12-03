@@ -22,7 +22,7 @@ function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (header ?? "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
   }
   return out;
 }
@@ -66,6 +66,10 @@ export class TerminalServer {
       return this.reject(socket, 403, "Forbidden");
     }
     const session = ws.auth.lookup(parseCookies(req.headers.cookie)[SESSION_COOKIE]);
+    const allow = ws.cfg().auth.allowedTailscaleLogins;
+    const login = req.headers["tailscale-user-login"];
+    if (allow.length && (typeof login !== "string" || !allow.includes(login))) return this.reject(socket, 403, "Forbidden");
+    if (session?.tailscaleLogin && session.tailscaleLogin !== login) return this.reject(socket, 403, "Forbidden");
     const sessionId = url.searchParams.get("session") ?? "";
     const ticket = url.searchParams.get("ticket") ?? "";
     if (!session || !/^[\w.:-]{1,100}$/.test(sessionId) || !ws.auth.redeemTicket(ticket, session, `terminal:${sessionId}`)) {
@@ -79,8 +83,8 @@ export class TerminalServer {
     const pty = this.pty;
 
     this.wss.handleUpgrade(req, socket, head, (conn) => {
-      const cols = Math.min(Math.max(Number(url.searchParams.get("cols")) || 120, 20), 500);
-      const rows = Math.min(Math.max(Number(url.searchParams.get("rows")) || 32, 5), 200);
+      const cols = Math.trunc(Math.min(Math.max(Number(url.searchParams.get("cols")) || 120, 20), 500));
+      const rows = Math.trunc(Math.min(Math.max(Number(url.searchParams.get("rows")) || 32, 5), 200));
       const argv = ws.sessions.tmuxClient().attachArgv(tmuxName);
       const env: Record<string, string> = {};
       for (const k of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "TMUX_TMPDIR"]) if (process.env[k]) env[k] = process.env[k]!;
@@ -100,7 +104,19 @@ export class TerminalServer {
           term.pause();
         }
       });
+      let lastPong = Date.now();
+      let lastPing = 0;
+      conn.on("pong", () => { lastPong = Date.now(); });
       const drain = setInterval(() => {
+        const now = Date.now();
+        if (now - lastPong > 45_000) {
+          conn.terminate();
+          return;
+        }
+        if (now - lastPing > 15_000 && conn.readyState === conn.OPEN) {
+          lastPing = now;
+          conn.ping();
+        }
         if (paused && conn.bufferedAmount < 256 * 1024) {
           paused = false;
           term.resume();
@@ -122,7 +138,7 @@ export class TerminalServer {
         else if (msg.t === "r") {
           const c = Number(msg.c);
           const r = Number(msg.r);
-          if (c >= 20 && c <= 500 && r >= 5 && r <= 200) term.resize(c, r);
+          if (Number.isInteger(c) && Number.isInteger(r) && c >= 20 && c <= 500 && r >= 5 && r <= 200) term.resize(c, r);
         }
       });
       conn.on("close", () => {

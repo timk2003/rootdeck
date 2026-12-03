@@ -158,12 +158,12 @@ export class MemoryService {
   async installHooks(actor: string): Promise<string> {
     const cfg = this.opts.cfg();
     const r = await run(
-      "bash",
-      ["-lc", 'exec "$@"', "rootdeck", "npx", "-y", "@vectorize-io/hindsight-coding-agents@0.9.1", "install", "claude-code", "codex", "--server", "self-hosted", "--api-url", cfg.memory.apiUrl],
+      "npx",
+      ["-y", "@vectorize-io/hindsight-coding-agents@0.9.1", "install", "claude-code", "codex", "--server", "self-hosted", "--api-url", cfg.memory.apiUrl],
       { timeoutMs: 10 * 60_000, cwd: this.opts.home },
     );
     const out = (r.stdout + "\n" + r.stderr).trim();
-    this.opts.journal.audit(actor, "memory.hooks.install", null, r.code === 0 ? "ok" : "error", out.slice(-500));
+    this.opts.journal.audit(actor, "memory.hooks.install", null, r.code === 0 ? "ok" : "error");
     if (r.code !== 0) throw new Error(out.split("\n").slice(-5).join("\n"));
     await this.syncProjects();
     return out;
@@ -173,13 +173,12 @@ export class MemoryService {
     const now = new Date().toISOString();
     const out: ComponentStatus[] = [];
     if (!this.opts.cfg().memory.enabled) return [{ id: "memory", name: "Memory", state: "disabled", checkedAt: now }];
-    const h = await this.client.health();
+    const [h, p] = await Promise.all([this.client.health(), this.providerStatus()]);
     out.push(
       h.ok
         ? { id: "memory-server", name: "Hindsight server", state: "ok", detail: h.version ? `version ${h.version}` : undefined, checkedAt: now }
-        : { id: "memory-server", name: "Hindsight server", state: "failed", detail: h.detail, remedy: "rootdeck services restart memory", checkedAt: now },
+        : { id: "memory-server", name: "Hindsight server", state: p.configured ? "failed" : "awaiting-configuration", detail: p.configured ? h.detail : "Configure a memory provider to start Hindsight", remedy: "rootdeck services restart memory", checkedAt: now },
     );
-    const p = await this.providerStatus();
     out.push(
       p.configured
         ? { id: "memory-provider", name: "Memory LLM provider", state: "ok", detail: `${p.provider}${p.model ? ` · ${p.model}` : ""}`, checkedAt: now }
@@ -266,7 +265,7 @@ export class MemoryService {
         if (["node_modules", "dist", "build", ".git", "vendor"].includes(e.name)) continue;
         const p = path.join(d, e.name);
         if (e.isDirectory()) await walk(p, depth + 1);
-        else if (/\.(md|mdx|markdown)$/i.test(e.name)) files.push(p);
+        else if (e.isFile() && /\.(md|mdx|markdown)$/i.test(e.name)) files.push(p);
       }
     };
     if ((await stat(root)).isFile()) files.push(root);

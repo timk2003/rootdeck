@@ -1,0 +1,57 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const password = "rootdeck-local-browser-test";
+
+async function signIn(page: Page) {
+  await page.goto("/");
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+test("all dashboard routes render with authenticated backend data", async ({ page }) => {
+  await signIn(page);
+  for (const [route, heading] of [
+    ["projects", "Projects"], ["usage", "AI usage"], ["memory", "Memory"],
+    ["infrastructure", "Infrastructure"], ["services", "Services"], ["backups", "Backups"],
+    ["activity", "Activity"], ["settings", "Settings"],
+  ]) {
+    const response = await page.goto(`/${route}/`);
+    expect(response?.ok()).toBe(true);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
+  }
+});
+
+test("starts and reattaches to a live terminal after losing connectivity", async ({ page, context }, testInfo) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  await page.goto("/sessions/?new=1");
+  await page.getByRole("combobox", { name: "Agent", exact: true }).selectOption("shell");
+  const name = `Browser session ${testInfo.project.name}`;
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "Start session", exact: true }).click();
+  await expect(page).toHaveURL(/\/terminal\/\?session=/);
+  await expect(page.getByText("Attached", { exact: true })).toBeVisible();
+  const url = page.url();
+  const sessionId = new URL(url).searchParams.get("session");
+  const terminal = page.locator("textarea.xterm-helper-textarea");
+  await terminal.focus();
+  await page.keyboard.type("export ROOTDECK_RECONNECT=survived");
+  if (testInfo.project.name === "iphone") await page.getByRole("button", { name: "Enter", exact: true }).tap();
+  else await page.keyboard.press("Enter");
+  await context.setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await expect(page.getByText(/Connecting|Reconnecting/)).toBeVisible({ timeout: 20_000 });
+  await context.setOffline(false);
+  await expect(page.getByText("Attached", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await terminal.focus();
+  await page.keyboard.type('printf "result:%s\\n" "$ROOTDECK_RECONNECT"');
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/v1/sessions/${sessionId}/output`);
+    return (await response.json()).output;
+  }).toContain("result:survived");
+  await page.goto("/sessions/");
+  await expect(page.getByRole("link", { name })).toBeVisible();
+});

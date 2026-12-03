@@ -4,6 +4,7 @@ import { readJson, writeFileAtomic } from "./fsutil.ts";
 export class ConfigStore {
   private current: Config;
   private file: string;
+  private writes: Promise<unknown> = Promise.resolve();
   constructor(
     file: string,
     initial: Config,
@@ -25,12 +26,15 @@ export class ConfigStore {
     return this.current;
   }
 
-  async update(mutator: (c: Config) => Config | void): Promise<Config> {
-    const draft = structuredClone(this.current);
-    const result = mutator(draft) ?? draft;
-    const parsed = ConfigSchema.parse(result);
-    await writeFileAtomic(this.file, JSON.stringify(parsed, null, 2) + "\n", 0o640);
-    this.current = parsed;
-    return parsed;
+  update(mutator: (c: Config) => Config | void): Promise<Config> {
+    const next = this.writes.then(async () => {
+      const draft = structuredClone(this.current);
+      const parsed = ConfigSchema.parse(mutator(draft) ?? draft);
+      await writeFileAtomic(this.file, JSON.stringify(parsed, null, 2) + "\n", 0o640);
+      this.current = parsed;
+      return parsed;
+    });
+    this.writes = next.catch(() => {});
+    return next;
   }
 }

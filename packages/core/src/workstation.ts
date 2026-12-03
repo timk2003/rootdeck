@@ -147,11 +147,10 @@ export class Workstation {
         out.push({ id: "tailscale", name: "Tailscale", state: "unknown", detail: (ts.stderr || ts.stdout).trim().slice(0, 200), checkedAt: now });
       }
     }
-    const dv = await run("docker", ["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 8000 });
+    const docker = await run("systemctl", ["is-active", "docker.service"], { timeoutMs: 5000 });
     out.push(
-      dv.code === 0
-        ? ok("docker", "Docker", dv.stdout.trim())
-        : { id: "docker", name: "Docker", state: dv.code === 127 ? "disabled" : "failed", detail: dv.stderr.trim().slice(0, 200), checkedAt: now },
+      docker.code === 0 ? ok("docker", "Docker", "systemd service active") :
+        { id: "docker", name: "Docker", state: docker.code === 127 || !this.cfg().memory.enabled ? "disabled" : "degraded", detail: "Docker systemd service inactive", checkedAt: now },
     );
     for (const a of await this.agents(true)) {
       out.push({

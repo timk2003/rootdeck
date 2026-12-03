@@ -1,3 +1,5 @@
+import os from "node:os";
+
 import { spawnSync } from "node:child_process";
 import { writeFileSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
@@ -307,6 +309,13 @@ export function buildProgram(): Command {
         for (const n of r.notes) console.log(dim(`· ${n}`));
       });
       return EXIT.OK;
+    });
+  agents
+    .command("update")
+    .description("Update both agent CLIs installed by Rootdeck")
+    .action(() => {
+      const prefix = path.join(os.homedir(), ".local");
+      return spawnSync("npm", ["install", "-g", "--prefix", prefix, "@anthropic-ai/claude-code", "@openai/codex"], { stdio: "inherit" }).status ?? EXIT.ERROR;
     });
   agents
     .command("login <agent>")

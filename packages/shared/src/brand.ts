@@ -1,13 +1,8 @@
-/**
- * Central branding. The final product name has not been chosen; every
- * user-visible name, path and identifier derives from this object so a
- * rename touches this file, installer/lib/brand.sh and docs only.
- */
 export const BRAND = {
   name: "Rootdeck",
   slug: "rootdeck",
   cli: "rootdeck",
-  tagline: "One command. Your infrastructure. Your agents. Your memory.",
+  tagline: "Your server. Your agents. Your workspace.",
   paths: {
     prefix: "/opt/rootdeck",
     etc: "/etc/rootdeck",

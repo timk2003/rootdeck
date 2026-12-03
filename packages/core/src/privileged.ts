@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { open } from "node:fs/promises";
 import path from "node:path";
 import { run, type ExecResult } from "./exec.ts";
 
@@ -9,7 +11,7 @@ import { run, type ExecResult } from "./exec.ts";
  */
 export type HelperCommand =
   | ["service", "start" | "stop" | "restart" | "status", string]
-  | ["pg-dump", string]
+  | ["pg-dump"]
   | ["backup-timer", "install" | "remove", string, string?]
   | ["serve-status"]
   | ["preview", "on" | "off", string]
@@ -30,6 +32,22 @@ export class PrivilegedHelper {
     const args: string[] = (cmd as readonly (string | undefined)[]).filter((x): x is string => typeof x === "string");
     for (const a of args) if (!/^[A-Za-z0-9@._:\/*, -]{1,200}$/.test(a)) throw new Error(`refusing helper argument: ${a}`);
     return run("sudo", ["-n", this.path, ...args], { timeoutMs });
+  }
+
+  async dumpMemory(target: string): Promise<boolean> {
+    const file = await open(target, "wx", 0o600);
+    try {
+      return await new Promise<boolean>((resolve) => {
+        const child = spawn("sudo", ["-n", this.path, "pg-dump"], {
+          stdio: ["ignore", file.fd, "ignore"],
+          timeout: 30 * 60_000,
+        });
+        child.once("error", () => resolve(false));
+        child.once("close", (code) => resolve(code === 0));
+      });
+    } finally {
+      await file.close();
+    }
   }
 
   async available(): Promise<boolean> {

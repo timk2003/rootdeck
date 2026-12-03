@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@xterm/xterm/css/xterm.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Rootdeck tokens. Cool "instrument paper" in light mode, ink navy in dark mode.
+ * One signal colour: amber means "a session is waiting for you".
+ */
+@theme {
+  --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-paper: #eef1f4;
+  --color-surface: #f8fafb;
+  --color-raised: #ffffff;
+  --color-ink: #16202a;
+  --color-muted: #5b6b7a;
+  --color-faint: #8795a2;
+  --color-rule: #cbd4dc;
+  --color-rule-strong: #a9b6c1;
+  --color-signal: #b86e00;
+  --color-signal-soft: #fbefd9;
+  --color-ok: #2f7d5b;
+  --color-ok-soft: #e1f0e8;
+  --color-fail: #b3261e;
+  --color-fail-soft: #f8e3e1;
+  --color-info: #2f5d8a;
+  --color-info-soft: #e2ebf4;
+
+  --radius-panel: 6px;
+  --radius-control: 4px;
+}
+
+.dark {
+  --color-paper: #121a22;
+  --color-surface: #18222c;
+  --color-raised: #1e2a35;
+  --color-ink: #dce4ea;
+  --color-muted: #94a3b0;
+  --color-faint: #6b7b89;
+  --color-rule: #2a3641;
+  --color-rule-strong: #3b4955;
+  --color-signal: #f0a53a;
+  --color-signal-soft: #3a2c16;
+  --color-ok: #5fbf8f;
+  --color-ok-soft: #173126;
+  --color-fail: #f2847b;
+  --color-fail-soft: #3b1c1b;
+  --color-info: #8db6dd;
+  --color-info-soft: #1b2c3c;
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1, "ss01" 1;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  min-height: 100dvh;
+  font-size: 14px;
+  line-height: 1.5;
+}
+:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: 2px;
+}
+::selection {
+  background: var(--color-info-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Provenance grammar: measured = solid, estimated = dashed, provider-reported = solid + timestamp, unavailable = empty */
+.prov-measured {
+  border-bottom: 1.5px solid currentColor;
+}
+.prov-estimated {
+  border-bottom: 1.5px dashed currentColor;
+}
+.prov-heuristic {
+  border-bottom: 1.5px dotted currentColor;
+}
+
+.lamp {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+}
+@keyframes lamp-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.lamp-pulse {
+  animation: lamp-pulse 1.6s ease-in-out infinite;
+}
+
+.xterm {
+  padding: 8px;
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]), select, textarea { font-size: 16px; }
+  .session-table, .session-table tbody { display: block; }
+  .session-table thead { display: none; }
+  .session-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 10px 12px; }
+  .session-table td { min-width: 0; padding: 4px; }
+  .session-table td:nth-child(3), .session-table td:last-child { grid-column: 1 / -1; }
+  .session-table td:nth-child(5) { text-align: right; }
+  .session-table td:last-child :is(a, button) { min-height: 36px; }
+}

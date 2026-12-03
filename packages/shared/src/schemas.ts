@@ -108,6 +108,7 @@ export const ConfigSchema = z.object({
     .object({
       destinations: z.array(BackupDestinationSchema).default([]),
       includeProjects: z.boolean().default(true),
+      includeAgentContexts: z.boolean().default(false),
       extraPaths: z.array(z.string()).default([]),
       excludes: z
         .array(z.string())
@@ -116,6 +117,7 @@ export const ConfigSchema = z.object({
     .default({
       destinations: [],
       includeProjects: true,
+      includeAgentContexts: false,
       extraPaths: [],
       excludes: ["node_modules", ".venv", "venv", "__pycache__", ".next", "dist", "build", "target", ".gradle", ".dart_tool", ".cache", "*.tmp", ".turbo"],
     }),

@@ -38,7 +38,9 @@ export function resticArgsFor(dest: BackupDestination, secrets: BackupSecrets): 
   const extra: string[] = [];
   if (dest.kind === "hetzner-storagebox" || dest.kind === "sftp") {
     const port = secrets.SSH_PORT ?? (dest.kind === "hetzner-storagebox" ? "23" : "22");
-    const sshArgs = [`-p ${port}`, "-o BatchMode=yes", "-o StrictHostKeyChecking=accept-new", "-o ServerAliveInterval=60"];
+    const sshArgs = [`-p ${port}`, "-o BatchMode=yes", "-o StrictHostKeyChecking=yes", "-o ServerAliveInterval=60"];
+    if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error("invalid SSH port");
+    if (secrets.SSH_KEY_FILE && !/^\/[\w./-]+$/.test(secrets.SSH_KEY_FILE)) throw new Error("invalid SSH key path");
     if (secrets.SSH_KEY_FILE) sshArgs.push(`-i ${secrets.SSH_KEY_FILE}`);
     extra.push("-o", `sftp.args=${sshArgs.join(" ")}`);
   }
@@ -56,7 +58,7 @@ export function validateRepository(dest: Pick<BackupDestination, "kind" | "repos
       if (dest.kind === "hetzner-storagebox" && !/@[\w-]+\.your-storagebox\.de:/.test(r)) return "Hetzner Storage Box hosts look like uXXXXX.your-storagebox.de";
       return null;
     case "s3":
-      return /^s3:https?:\/\/[\w.-]+(:\d+)?\/[\w.-]+(\/[\w./-]*)?$/.test(r) ? null : "expected s3:https://endpoint/bucket[/prefix]";
+      return /^s3:https:\/\/[\w.-]+(:\d+)?\/[\w.-]+(\/[\w./-]*)?$/.test(r) ? null : "expected s3:https://endpoint/bucket[/prefix]";
   }
 }
 
@@ -107,6 +109,8 @@ export class BackupManager {
   }
 
   private async restic(dest: BackupDestination, args: string[], timeoutMs = 6 * 3600_000) {
+    const invalid = validateRepository(dest);
+    if (invalid) throw new Error(invalid);
     const s = await this.readSecrets(dest.id);
     if (!s.RESTIC_PASSWORD) throw new Error("repository password not configured");
     const { repo, extra } = resticArgsFor(dest, s);
@@ -155,16 +159,19 @@ export class BackupManager {
       staging,
       ...(cfg.backup.includeProjects ? cfg.workspaceRoots : []),
       path.join(h, ".claude", "CLAUDE.md"),
-      path.join(h, ".claude", "settings.json"),
+
       path.join(h, ".claude", "skills"),
       path.join(h, ".claude", "agents"),
       path.join(h, ".claude", "commands"),
-      path.join(h, ".codex", "config.toml"),
+
       path.join(h, ".codex", "AGENTS.md"),
       path.join(h, ".codex", "skills"),
       path.join(h, ".hindsight", "coding-agent.json"),
-      path.join(h, ".gitconfig"),
-      path.join(h, ".ssh", "config"),
+      ...(cfg.backup.includeAgentContexts ? [
+        path.join(h, ".claude", "projects"),
+        path.join(h, ".codex", "sessions"),
+        path.join(h, ".codex", "archived_sessions"),
+      ] : []),
       ...cfg.backup.extraPaths,
     ];
     const out: string[] = [];
@@ -177,24 +184,33 @@ export class BackupManager {
     if (this.active.has(id)) throw new Error("a backup for this destination is already running");
     this.active.add(id);
     const runId = this.startRun(id, "backup");
-    const staging = path.join(this.opts.stateDir, "backup-staging");
+    const staging = path.join(this.opts.stateDir, "backup-staging", id);
     try {
       await rm(staging, { recursive: true, force: true });
       await mkdir(staging, { recursive: true, mode: 0o700 });
       // 1. consistent copy of the workstation database
       const { DatabaseSync } = await import("node:sqlite");
       const src = new DatabaseSync(this.opts.dbFile);
-      src.exec(`VACUUM INTO '${path.join(staging, "rootdeck.db").replace(/'/g, "''")}'`);
-      src.close();
-      // 2. Hindsight database dump (if the memory stack is installed)
-      const dump = await this.opts.helper.call(["pg-dump", staging], 30 * 60_000).catch((e: Error) => ({ code: 1, stdout: "", stderr: e.message, timedOut: false }));
-      const memoryNote = dump.code === 0 ? "memory database dumped" : `memory database NOT included: ${(dump.stderr || dump.stdout).trim().split("\n").pop()}`;
-      // 3. configuration copy
-      const cfgFile = process.env.ROOTDECK_CONFIG ?? "/etc/rootdeck/config.json";
-      await run("cp", ["--", cfgFile, path.join(staging, "config.json")]);
+      try {
+        src.exec(`VACUUM INTO '${path.join(staging, "rootdeck.db").replace(/'/g, "''")}'`);
+      } finally {
+        src.close();
+      }
+      const dumpPath = path.join(staging, "hindsight.sql");
+      const memoryEnabled = this.opts.cfg().memory.enabled;
+      const dumped = memoryEnabled && await this.opts.helper.dumpMemory(dumpPath).catch(() => false);
+      if (!dumped) await rm(dumpPath, { force: true });
+      const config = structuredClone(this.opts.cfg());
+      config.notifications.webhookUrl = null;
+      await writeFileAtomic(path.join(staging, "config.json"), JSON.stringify(config, null, 2) + "\n", 0o600);
 
       const paths = await this.includePaths(staging);
-      const excludes = [...this.opts.cfg().backup.excludes, ".credentials.json", "auth.json", "*.env", path.join(this.opts.stateDir, "secrets")];
+      const excludes = [
+        ...this.opts.cfg().backup.excludes,
+        ".credentials.json", "auth.json", ".env", ".env.*", "*.env", ".ssh", "*.pem", "*.key",
+        ".npmrc", ".netrc", ".git-credentials", "credentials", this.opts.secretsDir,
+        ...(dest.kind === "local" ? [dest.repository] : []),
+      ];
       const args = ["backup", "--json", "--tag", "rootdeck", "--exclude-caches", "--one-file-system"];
       for (const e of excludes) args.push("--exclude", e);
       args.push("--", ...paths);
@@ -217,22 +233,23 @@ export class BackupManager {
             /* progress lines */
           }
         },
-        { env: x.env },
+        { env: x.env, timeoutMs: x.timeoutMs },
       );
       // restic exit 3 = snapshot created but some files could not be read
       if ((code !== 0 && code !== 3) || !summary) throw new Error(lastErr || `restic exited ${code}`);
       const s = summary as { snapshot_id: string; data_added: number; files_new: number };
-      this.finishRun(runId, { status: "succeeded", snapshotId: s.snapshot_id, bytesAdded: s.data_added, filesNew: s.files_new, error: code === 3 ? "some files could not be read" : null });
-      this.opts.journal.record("backup", `Backup to ${dest.name} succeeded`, { actor, detail: `${memoryNote}; snapshot ${s.snapshot_id.slice(0, 8)}`, severity: code === 3 || dump.code !== 0 ? "warning" : "info" });
-      await this.forget(dest).catch((e: Error) => this.opts.journal.record("backup", `Retention cleanup failed for ${dest.name}`, { severity: "warning", detail: e.message }));
+      const warning = [code === 3 ? "Some files could not be read" : "", memoryEnabled && !dumped ? "Hindsight database was not included" : ""].filter(Boolean).join(". ");
+      this.finishRun(runId, { status: warning ? "failed" : "succeeded", snapshotId: s.snapshot_id, bytesAdded: s.data_added, filesNew: s.files_new, error: warning || null });
+      this.opts.journal.record("backup", `Backup snapshot ${s.snapshot_id.slice(0, 8)} written to ${dest.name}`, { actor, detail: warning || undefined, severity: warning ? "warning" : "info" });
+      if (!warning) await this.forget(dest).catch((e: Error) => this.opts.journal.record("backup", `Retention cleanup failed for ${dest.name}`, { severity: "warning", detail: e.message }));
     } catch (e) {
       const msg = (e as Error).message;
       this.finishRun(runId, { status: "failed", error: msg });
       this.opts.journal.record("backup", `Backup to ${dest.name} failed`, { actor, severity: "error", detail: msg });
       this.opts.journal.notify("backup-failed", "error", `Backup to ${dest.name} failed`, msg, `backup:${id}:${new Date().toDateString()}`);
     } finally {
-      this.active.delete(id);
       await rm(staging, { recursive: true, force: true }).catch(() => {});
+      this.active.delete(id);
     }
     return this.runs(1, id)[0]!;
   }
@@ -256,8 +273,8 @@ export class BackupManager {
   /** Repository integrity check (reads a sample of pack data). */
   async check(id: string, actor: string): Promise<BackupRun> {
     const dest = this.dest(id);
-    const runId = this.startRun(id, "check");
     const x = await this.restic(dest, ["check", "--read-data-subset=2%"]);
+    const runId = this.startRun(id, "check");
     const r = await run("restic", x.args, { env: x.env, timeoutMs: x.timeoutMs });
     if (r.code === 0) {
       this.finishRun(runId, { status: "succeeded" });
@@ -279,9 +296,9 @@ export class BackupManager {
     const exists = await stat(target).then(() => true, () => false);
     if (exists) throw new Error("restore target must not exist; choose a new directory");
     const dest = this.dest(id);
+    const x = await this.restic(dest, ["restore", snapshot, "--target", target, "--verify"]);
+    await mkdir(target, { mode: 0o700 });
     const runId = this.startRun(id, verify ? "restore-test" : "restore");
-    await mkdir(target, { recursive: true, mode: 0o700 });
-    const x = await this.restic(dest, ["restore", snapshot, "--target", target]);
     const r = await run("restic", x.args, { env: x.env, timeoutMs: x.timeoutMs });
     if (r.code !== 0) {
       const err = r.stderr.trim().split("\n").slice(-3).join(" ");
@@ -290,7 +307,8 @@ export class BackupManager {
     }
     let error: string | null = null;
     if (verify) {
-      const staged = path.join(target, this.opts.stateDir, "backup-staging", "rootdeck.db");
+      const current = path.join(target, this.opts.stateDir, "backup-staging", id, "rootdeck.db");
+      const staged = await stat(current).then(() => current, () => path.join(target, this.opts.stateDir, "backup-staging", "rootdeck.db"));
       try {
         const { DatabaseSync } = await import("node:sqlite");
         const d = new DatabaseSync(staged, { readOnly: true });

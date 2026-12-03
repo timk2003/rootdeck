@@ -4,7 +4,7 @@ import path from "node:path";
 import { BRAND, type Project } from "@rootdeck/shared";
 import type { DB } from "./db.ts";
 import { git, gitOk, isGitRepo, remoteUrl, repoTopLevel } from "./git.ts";
-import { resolveInside } from "./paths.ts";
+import { resolveExistingInside, resolveInside } from "./paths.ts";
 import { bankIdFor } from "./memory/integration.ts";
 
 interface Row {
@@ -83,10 +83,11 @@ export class ProjectRegistry {
 
   /** Register a repository. Paths must be inside a configured workspace root. */
   async register(dir: string, name?: string): Promise<Project> {
-    const inside = resolveInside(this.roots(), dir);
+    const inside = await resolveExistingInside(this.roots(), dir);
     if (!inside) throw new Error(`path must be inside a workspace root (${this.roots().join(", ")})`);
     if (!(await isGitRepo(inside))) throw new Error("not a git repository");
-    const top = (await repoTopLevel(inside)) ?? inside;
+    const top = await resolveExistingInside(this.roots(), (await repoTopLevel(inside)) ?? inside);
+    if (!top) throw new Error("repository top-level path is outside the workspace roots");
     const existing = this.db.prepare("SELECT * FROM projects WHERE path = ?").get(top) as Row | undefined;
     if (existing) return toProject(existing);
 
