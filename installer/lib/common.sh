@@ -12,9 +12,10 @@ INSTALL_SOURCE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 die() { printf 'Rootdeck: %s\n' "$*" >&2; exit 1; }
 as_workstation() {
   runuser -u "$ROOTDECK_USER" -- env -i HOME="$ROOTDECK_HOME" USER="$ROOTDECK_USER" LOGNAME="$ROOTDECK_USER" TERM="${TERM:-xterm}" \
-    PATH="$PREFIX/node/bin:$ROOTDECK_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$@"
+    PATH="$PREFIX/node/bin:$ROOTDECK_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+    /bin/bash -c 'cd "$HOME" && exec "$@"' bash "$@"
 }
-https() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 "$@"; }
+https() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 300 --retry 3 "$@"; }
 health() {
   local port
   port=$(as_workstation jq -r '.daemon.port // 7600' "$CONFIG/config.json")

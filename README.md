@@ -86,7 +86,7 @@ Run `rootdeck <command> --help` for arguments and options.
 
 Set up a local disk, SFTP, Hetzner Storage Box or S3-compatible restic destination in **Backups**. Store the repository password somewhere outside the server. Initialize the repository, run a backup, check it, then restore a snapshot into a new directory. SFTP requires a verified host key in the workstation account's `known_hosts`.
 
-Backups include projects and a consistent SQLite copy. Hindsight adds a database dump when enabled and running. Rootdeck reports partial backups when a configured memory stack could not be dumped. Agent transcripts are opt-in because prompts and outputs can carry sensitive data. Known credential files and keys are excluded. Review arbitrary files within projects before placing private material in a backup.
+Backups include projects and a consistent SQLite copy. A configured Hindsight instance adds a database dump when it is running. Rootdeck reports partial backups when a configured memory stack could not be dumped. Agent transcripts are opt-in because prompts and outputs can carry sensitive data. Known credential files and keys are excluded. Review arbitrary files within projects before placing private material in a backup.
 
 See the [restore and migration guide](docs/guides/restore-and-migration.md) for staging verification, data placement and Hindsight recovery.
 

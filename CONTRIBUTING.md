@@ -20,4 +20,4 @@ Run `sudo bash tests/installer/lifecycle.sh` only in a disposable Ubuntu VM. The
 
 Keep commits scoped and include verification for changes at the API boundary, to terminal handling or to privileged operations. Never commit test or production credentials.
 
-To build a local release asset, set `ROOTDECK_RELEASE_REPO` to your GitHub repository and run `pnpm release`. The tag workflow verifies the project and builds a draft GitHub release. Review its assets and acceptance results before publishing.
+Run `pnpm release` to build a standalone local installer. Set `ROOTDECK_RELEASE_REPO` to your GitHub repository to include its update feed in the asset. The tag workflow verifies the project and builds a draft GitHub release. Review its assets and acceptance results before publishing.

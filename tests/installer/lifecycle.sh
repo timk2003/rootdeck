@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname -- "$0")/../.."
 (( EUID == 0 )) || { echo 'Run as root in a disposable Ubuntu VM.' >&2; exit 64; }
-[[ ! -e /opt/rootdeck && ! -e /var/lib/rootdeck && ! -e /etc/rootdeck ]] || { echo 'This test requires a clean host.' >&2; exit 64; }
+[[ ! -e /opt/rootdeck/current && ! -e /var/lib/rootdeck/rootdeck.db && ! -e /etc/rootdeck/config.json ]] || { echo 'This test requires a clean host.' >&2; exit 64; }
 
 work() { /usr/sbin/runuser -u rootdeck -- "$@"; }
 api() { work curl -fsS --unix-socket /run/rootdeck/rootdeck.sock "http://localhost/api/v1$1" "${@:2}"; }

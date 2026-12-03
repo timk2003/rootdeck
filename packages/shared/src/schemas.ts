@@ -150,7 +150,8 @@ export const CloneProjectInput = z.object({
   url: z
     .string()
     .max(500)
-    .regex(/^(https:\/\/[\w.@:\/~+-]+|git@[\w.-]+:[\w.\/~+-]+|ssh:\/\/[\w.@:\/~+-]+)$/, "only https://, ssh:// or git@host:path URLs are accepted"),
+    .regex(/^(https:\/\/[\w.@:\/~+-]+|git@[\w.-]+:[\w.\/~+-]+|ssh:\/\/[\w.@:\/~+-]+)$/, "only https://, ssh:// or git@host:path URLs are accepted")
+    .refine((value) => !/^https:\/\/[^/]*@/.test(value) && !/^ssh:\/\/[^/:]+:[^/]+@/.test(value), "configure Git credentials separately instead of embedding them in the URL"),
   directory: z.string().regex(/^[\w.-]{1,100}$/).optional(),
 });
 export const CreateProjectInput = z.object({ name: z.string().regex(/^[\w.-]{1,100}$/) });

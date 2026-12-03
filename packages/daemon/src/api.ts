@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { deleteCookie, setCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { z, ZodError } from "zod";
 import {
@@ -191,11 +191,17 @@ export function buildApi(ws: Workstation, hub: Hub) {
   // ---------- realtime ----------
   api.get("/events", (c) =>
     streamSSE(c, async (stream) => {
-      const off = hub.subscribe((event, data) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {}));
+      const token = getCookie(c, SESSION_COOKIE);
+      const authenticated = () => c.env.transport === "unix" || Boolean(ws.auth.lookup(token));
+      const off = hub.subscribe((event, data) => {
+        if (authenticated()) void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {});
+        else stream.abort();
+      }, () => stream.abort());
       stream.onAbort(off);
       await stream.writeSSE({ event: "hello", data: JSON.stringify({ at: new Date().toISOString() }) });
       while (!stream.aborted && !stream.closed) {
-        await stream.sleep(25_000);
+        await new Promise<void>((resolve) => setTimeout(resolve, 25_000).unref());
+        if (stream.aborted || stream.closed || !authenticated()) break;
         await stream.writeSSE({ event: "ping", data: "{}" }).catch(() => {});
       }
       off();
@@ -495,10 +501,10 @@ export function buildApi(ws: Workstation, hub: Hub) {
     const { secrets, ...dest } = await body(c, DestinationInput);
     const err = validateRepository(dest);
     if (err) throw new HttpError(400, "invalid_repository", err);
+    await ws.backups.writeSecrets(dest.id, secrets);
     await ws.config.update((cfg) => {
       cfg.backup.destinations = [...cfg.backup.destinations.filter((d) => d.id !== dest.id), dest];
     });
-    await ws.backups.writeSecrets(dest.id, secrets);
     const timer = await ws.helper.call(dest.enabled ? ["backup-timer", "install", dest.id, dest.schedule] : ["backup-timer", "remove", dest.id]).catch((e: Error) => ({ code: 1, stderr: e.message, stdout: "", timedOut: false }));
     ws.journal.audit(c.get("actor"), "backup.destination.save", dest.id, "ok", timer.code === 0 ? "timer updated" : `timer not updated: ${timer.stderr.trim()}`);
     return c.json({ ok: true, timer: timer.code === 0 ? "updated" : `not updated: ${timer.stderr.trim()}` });
@@ -578,10 +584,7 @@ export function buildApi(ws: Workstation, hub: Hub) {
     return c.json({ config: next });
   });
   api.get("/update", async (c) => c.json(await ws.checkUpdate()));
-  api.get("/license", async (c) => {
-    const f = path.join(ws.paths.appDir, "THIRD_PARTY_NOTICES.md");
-    return c.text(await readFile(f, "utf8").catch(() => "Third-party notices are included in the release archive."));
-  });
+  api.get("/license", async (c) => c.text(await readFile(new URL("../../../LICENSE", import.meta.url), "utf8")));
 
   // ---------- agent hooks (local socket only) ----------
   api.post("/internal/hook", async (c) => {

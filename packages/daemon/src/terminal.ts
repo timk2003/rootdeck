@@ -90,7 +90,14 @@ export class TerminalServer {
       for (const k of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "TMUX_TMPDIR"]) if (process.env[k]) env[k] = process.env[k]!;
       env.TERM = "xterm-256color";
       env.COLORTERM = "truecolor";
-      const term = pty.spawn(argv[0]!, argv.slice(1), { name: "xterm-256color", cols, rows, cwd: ws.paths.home, env });
+      let term: ReturnType<typeof pty.spawn>;
+      try {
+        term = pty.spawn(argv[0]!, argv.slice(1), { name: "xterm-256color", cols, rows, cwd: ws.paths.home, env });
+      } catch (error) {
+        console.error("[terminal] Could not start tmux attachment", error);
+        conn.close(1011, "Could not start the terminal attachment");
+        return;
+      }
       this.open.add(conn);
       const actor = `web${session.tailscaleLogin ? `:${session.tailscaleLogin}` : ""}`;
       ws.journal.audit(actor, "terminal.open", sessionId, "ok", tmuxName);

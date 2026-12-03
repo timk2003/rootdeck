@@ -44,7 +44,7 @@ esac
 install -d -m 0755 "$PREFIX" "$PREFIX/releases"
 exec 9>/run/lock/rootdeck-install.lock
 flock -n 9 || die 'Another Rootdeck installation is running.'
-export DEBIAN_FRONTEND=noninteractive
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 apt-get update -q
 apt-get install -y --no-install-recommends ca-certificates curl git tmux jq restic build-essential python3 openssh-client sudo util-linux
 if (( ! skip_memory )); then apt-get install -y --no-install-recommends docker.io; fi
@@ -86,11 +86,11 @@ else
   install -d "$stage"
   (
     cd "$INSTALL_SOURCE"
-    for file in package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json install.sh installer infrastructure packages apps; do
+    for file in LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json install.sh installer infrastructure packages apps; do
       [[ -e $file ]] || die "Missing release file: $file"
     done
     tar --exclude=node_modules --exclude=.next --exclude=out --exclude=.DS_Store --exclude='*.tsbuildinfo' \
-      -cf - package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json install.sh installer infrastructure packages apps
+      -cf - LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json install.sh installer infrastructure packages apps
   ) | tar -xf - -C "$stage" --no-same-owner
   version=$(jq -er .version "$stage/package.json")
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || die 'Invalid Rootdeck version.'
@@ -98,11 +98,12 @@ else
   release="$PREFIX/releases/$version-$source_hash"
   if [[ ! -d $release ]]; then
     chmod 0711 "$build"
-    install -d -m 0700 -o rootdeck-build -g rootdeck-build "$build/home"
+    install -d -m 0700 -o rootdeck-build -g rootdeck-build "$build/home" /var/cache/rootdeck-build
     cp -a "$stage/installer" "$stage/infrastructure" "$stage/install.sh" "$build/"
     chown -R rootdeck-build:rootdeck-build "$stage"
-    runuser -u rootdeck-build -- env -i HOME="$build/home" PATH="$PREFIX/node/bin:/usr/bin:/bin" \
-      /bin/bash -c 'set -e; cd "$1"; npm install --prefix "$HOME" pnpm@10.20.0; "$HOME/node_modules/.bin/pnpm" install --frozen-lockfile; "$HOME/node_modules/.bin/pnpm" typecheck; NEXT_TELEMETRY_DISABLED=1 "$HOME/node_modules/.bin/pnpm" build' bash "$stage"
+    runuser -u rootdeck-build -- env -i HOME="$build/home" PATH="$build/home/node_modules/.bin:$PREFIX/node/bin:/usr/bin:/bin" \
+      npm_config_cache=/var/cache/rootdeck-build/npm npm_config_nodedir="$PREFIX/node" \
+      /bin/bash -c 'set -e; cd "$1"; npm install --prefix "$HOME" pnpm@10.20.0; pnpm install --frozen-lockfile --store-dir /var/cache/rootdeck-build/pnpm; pnpm typecheck; NEXT_TELEMETRY_DISABLED=1 pnpm build' bash "$stage"
     build_user_uid=$(id -u rootdeck-build)
     pkill -KILL -u "$build_user_uid" 2>/dev/null || true
     chown -hR root:root "$stage"

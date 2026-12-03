@@ -35,23 +35,25 @@ test("starts and reattaches to a live terminal after losing connectivity", async
   await expect(page.getByText("Attached", { exact: true })).toBeVisible();
   const url = page.url();
   const sessionId = new URL(url).searchParams.get("session");
+  const output = async () => {
+    const response = await page.request.get(`/api/v1/sessions/${sessionId}/output`);
+    return (await response.json()).output as string;
+  };
   const terminal = page.locator("textarea.xterm-helper-textarea");
   await terminal.focus();
-  await page.keyboard.type("export ROOTDECK_RECONNECT=survived");
+  await page.keyboard.type("export ROOTDECK_RECONNECT=survived; echo ROOTDECK_READY");
   if (testInfo.project.name === "iphone") await page.getByRole("button", { name: "Enter", exact: true }).tap();
   else await page.keyboard.press("Enter");
+  await expect.poll(async () => (await output()).split("\n").map((line) => line.trim())).toContain("ROOTDECK_READY");
   await context.setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
-  await expect(page.getByText(/Connecting|Reconnecting/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("main").getByText(/^(Connecting|Reconnecting)$/)).toBeVisible({ timeout: 20_000 });
   await context.setOffline(false);
   await expect(page.getByText("Attached", { exact: true })).toBeVisible({ timeout: 30_000 });
   await terminal.focus();
   await page.keyboard.type('printf "result:%s\\n" "$ROOTDECK_RECONNECT"');
   await page.keyboard.press("Enter");
-  await expect.poll(async () => {
-    const response = await page.request.get(`/api/v1/sessions/${sessionId}/output`);
-    return (await response.json()).output;
-  }).toContain("result:survived");
+  await expect.poll(output).toContain("result:survived");
   await page.goto("/sessions/");
   await expect(page.getByRole("link", { name })).toBeVisible();
 });

@@ -87,6 +87,7 @@ export function deriveState(row: Pick<SessionRow, "last_event" | "last_event_at"
 export class SessionManager {
   private tmux = new Tmux();
   private cpu = new CpuTracker();
+  private starting = new Set<string>();
   private lastStates = new Map<string, SessionState>();
 
   private db: DB;
@@ -123,7 +124,7 @@ export class SessionManager {
     const bySession = new Map<string, TmuxPane[]>();
     for (const p of panes) bySession.set(p.session, [...(bySession.get(p.session) ?? []), p]);
     for (const [name, ps] of bySession) {
-      if (known.has(name)) continue;
+      if (known.has(name) || this.starting.has(name)) continue;
       const tagged = ps.find((p) => p.rdSessionId)?.rdSessionId;
       const agentPane = ps.find((p) => adapterForProcess(p.command));
       const first = ps.find((p) => p.active) ?? ps[0]!;
@@ -153,6 +154,7 @@ export class SessionManager {
     const procs = await procTable();
     const out: AgentSession[] = [];
     for (const r of this.rows()) {
+      if (r.tmux_session && this.starting.has(r.tmux_session)) continue;
       const sessionPanes = panes.filter((p) => p.session === r.tmux_session);
       const pane = sessionPanes.find((p) => p.active) ?? sessionPanes[0] ?? null;
       // Mark sessions whose tmux session disappeared after an explicit stop as ended.
@@ -172,7 +174,7 @@ export class SessionManager {
         r.ended_at = endedAt;
         r.end_reason = reason;
       }
-      if (!pane && !r.ended_at && r.tmux_session && nowSec - Date.parse(r.created_at) / 1000 > 5) {
+      if (!pane && !r.ended_at && r.tmux_session && nowSec - Date.parse(r.created_at) / 1000 > 5 && !await this.tmux.hasSession(r.tmux_session)) {
         this.db.prepare("UPDATE sessions SET ended_at = ?, end_reason = 'disconnected' WHERE id = ?").run(new Date().toISOString(), r.id);
         r.ended_at = new Date().toISOString();
         r.end_reason = "disconnected";
@@ -273,21 +275,30 @@ export class SessionManager {
       agentSessionId = launch.agentSessionId;
       argv = launch.argv;
     }
-    await this.tmux.newSession({ name: tmuxName, cwd, argv, env: { ROOTDECK_SESSION_ID: id }, rdId: id });
     const branch = input.branch ?? (await currentBranch(cwd));
     this.db
       .prepare(
         "INSERT INTO sessions (id, name, agent, project_id, cwd, branch, worktree, model, tmux_session, agent_session_id, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(id, name, input.agent, projectId, cwd, branch, worktree, model, tmuxName, agentSessionId, actor === "cli" ? "cli" : "dashboard", new Date().toISOString());
+    this.starting.add(tmuxName);
+    try {
+      await this.tmux.newSession({ name: tmuxName, cwd, argv, env: { ROOTDECK_SESSION_ID: id }, rdId: id });
+    } catch (error) {
+      this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+      throw error;
+    } finally {
+      this.starting.delete(tmuxName);
+    }
     this.journal.record("session", `Started ${input.agent} session ${name}`, { actor, ref: id, detail: cwd });
-    return (await this.list()).find((s) => s.id === id)!;
+    return (await this.list({ includeEnded: true })).find((s) => s.id === id)!;
   }
 
   /** Re-launch an ended/disconnected agent session with the agent's own resume support. */
   async resume(id: string, actor: string): Promise<AgentSession> {
     const r = this.row(id);
     if (!r) throw new Error("unknown session");
+    if (r.tmux_session && this.starting.has(r.tmux_session)) throw new Error("session is already starting");
     if (r.tmux_session && (await this.tmux.hasSession(r.tmux_session))) {
       const panes = (await this.tmux.panes()).filter((pane) => pane.session === r.tmux_session);
       if (!panes.length || panes.some((pane) => !pane.dead)) throw new Error("session is still running; attach instead");
@@ -300,10 +311,19 @@ export class SessionManager {
     if (!adapter) throw new Error("unsupported agent");
     const launch = adapter.launch({ cwd: r.cwd, model: r.model, resumeAgentSessionId: r.agent_session_id, name: r.name, extraArgs: [] });
     const tmuxName = `rd-${randomBytes(3).toString("hex")}`;
-    await this.tmux.newSession({ name: tmuxName, cwd: r.cwd, argv: launch.argv, env: { ROOTDECK_SESSION_ID: id }, rdId: id });
-    this.db.prepare("UPDATE sessions SET tmux_session = ?, ended_at = NULL, end_reason = NULL, last_event = NULL, last_event_at = NULL WHERE id = ?").run(tmuxName, id);
+    this.starting.add(tmuxName);
+    try {
+      this.db.prepare("UPDATE sessions SET tmux_session = ?, ended_at = NULL, end_reason = NULL, last_event = NULL, last_event_at = NULL WHERE id = ?").run(tmuxName, id);
+      await this.tmux.newSession({ name: tmuxName, cwd: r.cwd, argv: launch.argv, env: { ROOTDECK_SESSION_ID: id }, rdId: id });
+    } catch (error) {
+      this.db.prepare("UPDATE sessions SET tmux_session = ?, ended_at = ?, end_reason = ?, last_event = ?, last_event_at = ? WHERE id = ?")
+        .run(r.tmux_session, r.ended_at, r.end_reason, r.last_event, r.last_event_at, id);
+      throw error;
+    } finally {
+      this.starting.delete(tmuxName);
+    }
     this.journal.record("session", `Resumed session ${r.name}`, { actor, ref: id });
-    return (await this.list()).find((s) => s.id === id)!;
+    return (await this.list({ includeEnded: true })).find((s) => s.id === id)!;
   }
 
   async rename(id: string, name: string, actor: string) {

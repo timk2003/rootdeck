@@ -9,7 +9,7 @@ type Listener = (event: string, data: unknown) => void;
  * poll also drives state-transition notifications in the SessionManager.
  */
 export class Hub {
-  private listeners = new Set<Listener>();
+  private listeners = new Map<Listener, () => void>();
   private timers: NodeJS.Timeout[] = [];
   private lastSessionsHash = "";
   private lastUnread = -1;
@@ -20,13 +20,13 @@ export class Hub {
     this.ws = ws;
   }
 
-  subscribe(l: Listener): () => void {
-    this.listeners.add(l);
+  subscribe(l: Listener, close: () => void): () => void {
+    this.listeners.set(l, close);
     return () => this.listeners.delete(l);
   }
 
   emit(event: string, data: unknown) {
-    for (const l of this.listeners) {
+    for (const l of this.listeners.keys()) {
       try {
         l(event, data);
       } catch {
@@ -82,5 +82,7 @@ export class Hub {
 
   stop() {
     for (const t of this.timers) clearInterval(t);
+    for (const close of this.listeners.values()) close();
+    this.listeners.clear();
   }
 }

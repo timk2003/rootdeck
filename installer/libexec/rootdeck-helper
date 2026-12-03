@@ -75,19 +75,18 @@ case "${1-}:${2-}" in
     ;;
   pg-dump:)
     [[ $# == 1 ]] || exit 64
-    exec docker exec -u hindsight rootdeck-hindsight sh -ec '
+    exec docker exec rootdeck-hindsight sh -ec '
       database_url=${HINDSIGHT_API_DATABASE_URL:-}
       if [ -z "$database_url" ] || [ "$database_url" = pg0 ]; then
-        pid=$(pgrep -xo postgres)
+        pidfile=$(find "$HOME/.pg0" -type f -name postmaster.pid -print -quit)
+        [ -n "$pidfile" ]
+        pid=$(sed -n "1p" "$pidfile")
         pg_bin=$(dirname "$(readlink "/proc/$pid/exe")")
-        data=$(tr "\\0" "\\n" < "/proc/$pid/cmdline" | sed -n "/^-D$/{n;p;}")
-        [ -n "$data" ]
-        port=$(sed -n "4p" "$data/postmaster.pid")
-        socket=$(sed -n "5p" "$data/postmaster.pid")
-        "$pg_bin/pg_dumpall" -h "${socket:-127.0.0.1}" -p "$port" -U postgres --no-role-passwords
-      else
-        pg_dump --no-owner --no-acl "$database_url"
-      fi'
+        port=$(sed -n "4p" "$pidfile")
+        socket=$(sed -n "5p" "$pidfile")
+        exec "$pg_bin/pg_dumpall" -h "${socket:-127.0.0.1}" -p "$port" -U postgres --no-role-passwords
+      fi
+      exec pg_dump --no-owner --no-acl "$database_url"'
     ;;
   *) exit 64 ;;
 esac

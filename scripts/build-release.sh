@@ -1,15 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname -- "$0")/.."
-repo=${ROOTDECK_RELEASE_REPO:?Set ROOTDECK_RELEASE_REPO to the GitHub owner/repository}
-[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 64
+repo=${ROOTDECK_RELEASE_REPO:-}
+[[ -z $repo || $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 64
 version=$(node -p 'require("./package.json").version')
 [[ ${GITHUB_REF_NAME:-v$version} == "v$version" ]] || { printf 'Tag and package version differ.\n' >&2; exit 64; }
 mkdir -p release
 bundle=$(mktemp)
 trap 'rm -f -- "$bundle"' EXIT
-tar --exclude=node_modules --exclude=.next --exclude=out --exclude=.DS_Store --exclude='*.tsbuildinfo' \
-  -czf "$bundle" package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json install.sh installer infrastructure packages apps
+COPYFILE_DISABLE=1 tar --exclude=node_modules --exclude=.next --exclude=out --exclude=.DS_Store --exclude='*.tsbuildinfo' \
+  -czf "$bundle" LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json install.sh installer infrastructure packages apps
 sha=$(shasum -a 256 "$bundle" | cut -d ' ' -f1)
 out=release/rootdeck-install.sh
 {
@@ -28,13 +28,16 @@ printf '%s  %s\\n' '$sha' "\$dir/rootdeck.tar.gz" | sha256sum --strict -c -
 tar -xzf "\$dir/rootdeck.tar.gz" --no-same-owner -C "\$dir"
 /bin/bash "\$dir/install.sh" "\$@"
 case "\${1-}" in --help|-h) exit ;; esac
+SCRIPT
+  if [[ -n $repo ]]; then
+    cat <<SCRIPT
 install -m 0644 /dev/stdin /opt/rootdeck/release-repo <<'REPO'
 $repo
 REPO
 runuser -u rootdeck -- /usr/local/bin/rootdeck config set updates.checkUrl "https://api.github.com/repos/$repo/releases"
-exit
-__ROOTDECK_ARCHIVE__
 SCRIPT
+  fi
+  printf '%s\n' exit __ROOTDECK_ARCHIVE__
   base64 <"$bundle"
 } >"$out"
 chmod 0755 "$out"

@@ -93,13 +93,18 @@ export class Tmux {
    * the exit status and show the final output.
    */
   async newSession(opts: { name: string; cwd: string; argv: string[]; env: Record<string, string>; rdId: string; cols?: number; rows?: number }) {
-    const args = ["new-session", "-d", "-s", opts.name, "-c", opts.cwd, "-x", String(opts.cols ?? 200), "-y", String(opts.rows ?? 50)];
+    const args = ["new-session", "-d", "-P", "-F", "#{session_id}", "-s", opts.name, "-c", opts.cwd, "-x", String(opts.cols ?? 200), "-y", String(opts.rows ?? 50)];
     for (const [k, v] of Object.entries(opts.env)) args.push("-e", `${k}=${v}`);
-    args.push("--", ...opts.argv);
-    await runOk(this.bin, args, { timeoutMs: 10_000 });
-    await runOk(this.bin, ["set-option", "-t", `=${opts.name}`, "@rootdeck_id", opts.rdId], { timeoutMs: 5000 });
-    await run(this.bin, ["set-option", "-t", `=${opts.name}`, "remain-on-exit", "on"], { timeoutMs: 5000 });
-    await run(this.bin, ["set-option", "-t", `=${opts.name}`, "history-limit", "50000"], { timeoutMs: 5000 });
+    // Set remain-on-exit before launching commands that can exit immediately.
+    const sessionId = (await runOk(this.bin, [...args, "--", "sleep", "60"], { timeoutMs: 10_000 })).trim();
+    try {
+      await runOk(this.bin, ["set-option", "-t", sessionId, "@rootdeck_id", opts.rdId], { timeoutMs: 5000 });
+      await runOk(this.bin, ["set-option", "-w", "-t", `${sessionId}:`, "remain-on-exit", "on"], { timeoutMs: 5000 });
+      await runOk(this.bin, ["respawn-pane", "-k", "-t", `${sessionId}:`, "--", ...opts.argv], { timeoutMs: 5000 });
+    } catch (error) {
+      await this.kill(opts.name);
+      throw error;
+    }
   }
 
   async rename(oldName: string, newName: string) {

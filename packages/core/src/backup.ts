@@ -166,7 +166,6 @@ export class BackupManager {
 
       path.join(h, ".codex", "AGENTS.md"),
       path.join(h, ".codex", "skills"),
-      path.join(h, ".hindsight", "coding-agent.json"),
       ...(cfg.backup.includeAgentContexts ? [
         path.join(h, ".claude", "projects"),
         path.join(h, ".codex", "sessions"),
@@ -197,8 +196,8 @@ export class BackupManager {
         src.close();
       }
       const dumpPath = path.join(staging, "hindsight.sql");
-      const memoryEnabled = this.opts.cfg().memory.enabled;
-      const dumped = memoryEnabled && await this.opts.helper.dumpMemory(dumpPath).catch(() => false);
+      const memoryConfigured = await stat(path.join(this.opts.secretsDir, "memory.env")).then((file) => file.isFile(), () => false);
+      const dumped = memoryConfigured && await this.opts.helper.dumpMemory(dumpPath).catch(() => false);
       if (!dumped) await rm(dumpPath, { force: true });
       const config = structuredClone(this.opts.cfg());
       config.notifications.webhookUrl = null;
@@ -238,7 +237,7 @@ export class BackupManager {
       // restic exit 3 = snapshot created but some files could not be read
       if ((code !== 0 && code !== 3) || !summary) throw new Error(lastErr || `restic exited ${code}`);
       const s = summary as { snapshot_id: string; data_added: number; files_new: number };
-      const warning = [code === 3 ? "Some files could not be read" : "", memoryEnabled && !dumped ? "Hindsight database was not included" : ""].filter(Boolean).join(". ");
+      const warning = [code === 3 ? "Some files could not be read" : "", memoryConfigured && !dumped ? "Hindsight database was not included" : ""].filter(Boolean).join(". ");
       this.finishRun(runId, { status: warning ? "failed" : "succeeded", snapshotId: s.snapshot_id, bytesAdded: s.data_added, filesNew: s.files_new, error: warning || null });
       this.opts.journal.record("backup", `Backup snapshot ${s.snapshot_id.slice(0, 8)} written to ${dest.name}`, { actor, detail: warning || undefined, severity: warning ? "warning" : "info" });
       if (!warning) await this.forget(dest).catch((e: Error) => this.opts.journal.record("backup", `Retention cleanup failed for ${dest.name}`, { severity: "warning", detail: e.message }));
@@ -251,7 +250,7 @@ export class BackupManager {
       await rm(staging, { recursive: true, force: true }).catch(() => {});
       this.active.delete(id);
     }
-    return this.runs(1, id)[0]!;
+    return this.runs(1, id, runId)[0]!;
   }
 
   private async forget(dest: BackupDestination) {
@@ -284,7 +283,7 @@ export class BackupManager {
       this.finishRun(runId, { status: "failed", error: err });
       this.opts.journal.notify("backup-failed", "error", `Integrity check of ${dest.name} failed`, err);
     }
-    return this.runs(1, id)[0]!;
+    return this.runs(1, id, runId)[0]!;
   }
 
   /**
@@ -303,7 +302,7 @@ export class BackupManager {
     if (r.code !== 0) {
       const err = r.stderr.trim().split("\n").slice(-3).join(" ");
       this.finishRun(runId, { status: "failed", error: err });
-      return this.runs(1, id)[0]!;
+      return this.runs(1, id, runId)[0]!;
     }
     let error: string | null = null;
     if (verify) {
@@ -321,13 +320,13 @@ export class BackupManager {
     }
     this.finishRun(runId, { status: error ? "failed" : "succeeded", snapshotId: snapshot, error });
     this.opts.journal.record("backup", `Restored snapshot ${snapshot.slice(0, 8)} to ${target}`, { actor, severity: error ? "error" : "info", detail: error ?? undefined });
-    return this.runs(1, id)[0]!;
+    return this.runs(1, id, runId)[0]!;
   }
 
-  runs(limit = 50, destId?: string): BackupRun[] {
+  runs(limit = 50, destId?: string, runId?: number): BackupRun[] {
     const rows = this.db
-      .prepare("SELECT * FROM backup_runs WHERE (? IS NULL OR destination_id = ?) ORDER BY id DESC LIMIT ?")
-      .all(destId ?? null, destId ?? null, limit) as unknown as {
+      .prepare("SELECT * FROM backup_runs WHERE (? IS NULL OR destination_id = ?) AND (? IS NULL OR id = ?) ORDER BY id DESC LIMIT ?")
+      .all(destId ?? null, destId ?? null, runId ?? null, runId ?? null, limit) as unknown as {
       id: number;
       destination_id: string;
       kind: BackupRun["kind"];
