@@ -22,11 +22,13 @@ describe("MCP server listings", () => {
   it("parses codex mcp list --json without values", () => {
     const out = JSON.stringify([
       { name: "hindsight", enabled: true, transport: { type: "stdio", command: "node", args: ["/srv/mcp.js"], env: { SECRET: "x" }, env_vars: [] } },
+      { name: "oauth", enabled: true, auth_status: "not_logged_in", transport: { type: "streamable_http", url: "https://o.com/mcp" } },
       { name: "remote", enabled: false, transport: { type: "streamable_http", url: "https://e.com/mcp", http_headers: { "X-Api-Key": "abc" }, bearer_token_env_var: null } },
     ]);
     const s = parseCodexMcpList(out);
     expect(s.map((x) => [x.name, x.transport, x.target, x.envKeys, x.headerKeys, x.status])).toEqual([
       ["hindsight", "stdio", "node /srv/mcp.js", ["SECRET"], [], "configured"],
+      ["oauth", "http", "https://o.com/mcp", [], [], "needs-auth"],
       ["remote", "http", "https://e.com/mcp", [], ["X-Api-Key"], "disabled"],
     ]);
     expect(JSON.stringify(s)).not.toContain("abc");

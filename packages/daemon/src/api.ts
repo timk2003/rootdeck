@@ -630,6 +630,22 @@ export function buildApi(ws: Workstation, hub: Hub) {
     ws.journal.audit(c.get("actor"), "mcp.add", input.name, "ok", JSON.stringify({ transport: input.transport, agents: input.agents, env: Object.keys(input.env), headers: Object.keys(input.headers), result: r }));
     return c.json({ result: r });
   });
+  api.post("/mcp/servers/:name/codex-login", async (c) => {
+    requireElevation(ws, c);
+    return c.json(await ws.mcp.startCodexLogin(param(c, "name", McpName)));
+  });
+  api.post("/mcp/servers/:name/codex-login/complete", async (c) => {
+    requireElevation(ws, c);
+    const name = param(c, "name", McpName);
+    const { callbackUrl } = await body(c, z.object({ callbackUrl: z.string().max(8000).regex(/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/[^\s]*$/, "paste the full address that starts with http://127.0.0.1 or http://localhost") }));
+    const r = await ws.mcp.completeCodexLogin(name, callbackUrl);
+    ws.journal.audit(c.get("actor"), "mcp.login", name, r.ok ? "ok" : "error", r.message);
+    return c.json(r);
+  });
+  api.delete("/mcp/servers/:name/codex-login", (c) => {
+    ws.mcp.cancelCodexLogin(param(c, "name", McpName));
+    return c.json({ ok: true });
+  });
   api.delete("/mcp/servers/:name", async (c) => {
     requireElevation(ws, c);
     const name = param(c, "name", McpName);

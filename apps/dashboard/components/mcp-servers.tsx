@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { McpServerEntry, McpServerStatus } from "@rootdeck/shared";
 import { del, get, post } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
@@ -113,7 +113,7 @@ function AddServer({ open, onClose, onAdded }: { open: boolean; onClose: () => v
   );
 }
 
-function ServerRow({ server, onRemove, busy }: { server: McpServerEntry; onRemove: () => void; busy: boolean }) {
+function ServerRow({ server, onRemove, onSignIn, busy }: { server: McpServerEntry; onRemove: () => void; onSignIn: () => void; busy: boolean }) {
   const details = [server.envKeys.length ? `env: ${server.envKeys.join(", ")}` : "", server.headerKeys.length ? `headers: ${server.headerKeys.join(", ")}` : ""].filter(Boolean).join(" · ");
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 py-3">
@@ -129,8 +129,66 @@ function ServerRow({ server, onRemove, busy }: { server: McpServerEntry; onRemov
           })}
         </p>
       </div>
-      {server.removable ? <Button size="sm" variant="danger" busy={busy} onClick={onRemove}>Remove</Button> : null}
+      <div className="flex flex-wrap gap-2">
+        {server.agents.codex?.status === "needs-auth" ? <Button size="sm" onClick={onSignIn}>Sign in for Codex</Button> : null}
+        {server.removable ? <Button size="sm" variant="danger" busy={busy} onClick={onRemove}>Remove</Button> : null}
+      </div>
     </li>
+  );
+}
+
+/** Codex signs in to OAuth servers through a localhost callback, which a browser elsewhere cannot reach: the user pastes its address instead. */
+function CodexSignIn({ name, onClose, onDone }: { name: string | null; onClose: () => void; onDone: () => Promise<void> }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const start = useAction(async () => {
+    setUrl(null);
+    const r = await post<{ url: string }>(`/mcp/servers/${encodeURIComponent(name!)}/codex-login`);
+    setUrl(r.url);
+  });
+  const finish = useAction(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const callbackUrl = String(new FormData(event.currentTarget).get("callback") ?? "").trim();
+    const r = await post<{ ok: boolean; message: string }>(`/mcp/servers/${encodeURIComponent(name!)}/codex-login/complete`, { callbackUrl });
+    if (!r.ok) throw new Error(r.message);
+    await onDone();
+    return r.message;
+  });
+  useEffect(() => {
+    if (name) void start.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name]);
+  const close = () => {
+    if (name && !finish.result) void del(`/mcp/servers/${encodeURIComponent(name)}/codex-login`).catch(() => {});
+    setUrl(null);
+    start.setError(null);
+    finish.setError(null);
+    onClose();
+  };
+  return (
+    <Dialog open={name !== null} onClose={close} title={`Sign in to ${name ?? ""} for Codex`}>
+      {finish.result ? (
+        <Notice tone="ok">{finish.result} Codex sessions can use {name} now.</Notice>
+      ) : (
+        <form className="space-y-3" onSubmit={(event) => void finish.run(event)}>
+          <ol className="list-decimal space-y-2 pl-5">
+            <li>
+              Open the sign-in page and allow access.{" "}
+              {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium underline">Open sign-in page</a> : start.busy ? <span className="text-muted">Preparing link…</span> : null}
+            </li>
+            <li>The browser then opens an address starting with <code>http://127.0.0.1</code> that does not load. That is expected: the address points at the server.</li>
+            <li>Copy that full address from the address bar and paste it here.</li>
+          </ol>
+          <Field label="Address after sign-in"><Input name="callback" required placeholder="http://127.0.0.1:…/callback?code=…" autoComplete="off" spellCheck={false} disabled={!url} /></Field>
+          <ErrorNote error={start.error ?? finish.error} />
+          {start.error || finish.error ? <Button type="button" onClick={() => { finish.setError(null); void start.run(); }}>Start again</Button> : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" onClick={close}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={finish.busy} disabled={!url}>Finish sign-in</Button>
+          </div>
+        </form>
+      )}
+      {finish.result ? <div className="flex justify-end"><Button onClick={close}>Close</Button></div> : null}
+    </Dialog>
   );
 }
 
@@ -138,6 +196,7 @@ function ServerRow({ server, onRemove, busy }: { server: McpServerEntry; onRemov
 export function McpServersPanel({ onChange }: { onChange?: () => Promise<void> }) {
   const servers = useApi<{ servers: McpServerEntry[] }>("/mcp/servers");
   const [adding, setAdding] = useState(false);
+  const [signingIn, setSigningIn] = useState<string | null>(null);
   const refresh = useAction(async () => servers.set(await get<{ servers: McpServerEntry[] }>("/mcp/servers?refresh=1")));
   const remove = useAction(async (name: string) => {
     await del(`/mcp/servers/${encodeURIComponent(name)}`);
@@ -172,6 +231,7 @@ export function McpServersPanel({ onChange }: { onChange?: () => Promise<void> }
                       key={s.name}
                       server={s}
                       busy={remove.busy}
+                      onSignIn={() => setSigningIn(s.name)}
                       onRemove={() => { if (window.confirm(`Remove ${s.name} from ${AGENTS.filter(([id]) => s.agents[id]).map(([, l]) => l).join(" and ")}?`)) void remove.run(s.name); }}
                     />
                   ))}
@@ -181,6 +241,7 @@ export function McpServersPanel({ onChange }: { onChange?: () => Promise<void> }
           );
         })}
       </div>
+      <CodexSignIn name={signingIn} onClose={() => setSigningIn(null)} onDone={async () => { await refresh.run(); }} />
       <AddServer open={adding} onClose={() => setAdding(false)} onAdded={async () => { await servers.reload(); await onChange?.(); }} />
     </Panel>
   );

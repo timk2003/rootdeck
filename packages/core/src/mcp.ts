@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { appendFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { McpIntegration, McpServerEntry, McpServerStatus } from "@rootdeck/shared";
@@ -258,7 +259,10 @@ export class McpManager {
           : ["mcp", "add", input.name, "--url", input.url!];
       }
       const r = await run(b, args, { timeoutMs: 30_000, cwd: this.home });
-      if (r.code !== 0) {
+      // Codex saves an OAuth server first and then tries to open a browser for
+      // the sign-in, which fails on a server: the server is configured anyway.
+      const needsSignIn = r.code !== 0 && agent === "codex" && input.transport === "http" && /browser|oauth|authoriz/i.test(r.stderr + r.stdout) && (await this.status(agent, input.name)) === "configured";
+      if (r.code !== 0 && !needsSignIn) {
         results[agent] = `failed: ${(r.stderr || r.stdout).trim().slice(0, 200)}`;
         continue;
       }
@@ -267,13 +271,72 @@ export class McpManager {
         const file = path.join(process.env.CODEX_HOME || path.join(this.home, ".codex"), "config.toml");
         await appendFile(file, `\n${codexHeaderTable(input.name, input.headers)}`);
       }
-      results[agent] = "configured";
+      results[agent] = needsSignIn ? "configured, sign-in required: use Sign in next to the server" : "configured";
     }
     const custom = new Set(kvGet<string[]>(this.db, "mcp.custom") ?? []);
     custom.add(input.name);
     kvSet(this.db, "mcp.custom", [...custom]);
     this.cache = null;
     return results;
+  }
+
+  private logins = new Map<string, { child: ChildProcess; output: string; exited: Promise<number | null> }>();
+
+  /**
+   * Start Codex's OAuth sign-in for an HTTP server without a browser on this
+   * machine. Returns the authorization URL; after signing in, the browser lands
+   * on a localhost callback that cannot load, and that address goes to
+   * completeCodexLogin. A pending sign-in ends after ten minutes.
+   */
+  async startCodexLogin(name: string): Promise<{ url: string }> {
+    this.cancelCodexLogin(name);
+    const b = await this.bin("codex");
+    if (!b) throw new Error("Codex is not installed");
+    const child = spawn(b, ["mcp", "login", name, "--no-browser"], { cwd: this.home, stdio: ["pipe", "pipe", "pipe"] });
+    const state = { child, output: "", exited: new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code))) };
+    const timer = setTimeout(() => this.cancelCodexLogin(name), 10 * 60_000);
+    timer.unref();
+    void state.exited.then(() => clearTimeout(timer));
+    const onData = (chunk: Buffer) => {
+      state.output = (state.output + chunk.toString("utf8")).slice(-16_000);
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    const url = await new Promise<string>((resolve, reject) => {
+      const check = () => {
+        const m = /https:\/\/\S+/.exec(state.output);
+        if (m) resolve(m[0]);
+      };
+      child.stdout.on("data", check);
+      child.stderr.on("data", check);
+      void state.exited.then(() => reject(new Error(state.output.trim().split("\n").pop() || "Codex ended the sign-in")));
+      setTimeout(() => reject(new Error("Codex did not provide a sign-in link")), 30_000).unref();
+    }).catch((e: Error) => {
+      child.kill();
+      throw e;
+    });
+    this.logins.set(name, state);
+    return { url };
+  }
+
+  async completeCodexLogin(name: string, callbackUrl: string): Promise<{ ok: boolean; message: string }> {
+    const state = this.logins.get(name);
+    if (!state) throw new Error("No sign-in in progress for this server. Start it again.");
+    this.logins.delete(name);
+    const marker = state.output.length;
+    state.child.stdin?.end(`${callbackUrl}\n`);
+    const code = await Promise.race([state.exited, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 60_000).unref())]);
+    if (code === "timeout") state.child.kill();
+    this.cache = null;
+    const message = state.output.slice(Math.min(marker, state.output.length)).trim().split("\n").filter(Boolean).pop()?.trim() ?? "";
+    return code === 0 ? { ok: true, message: message || "Signed in." } : { ok: false, message: message || "Sign-in failed." };
+  }
+
+  cancelCodexLogin(name: string) {
+    const state = this.logins.get(name);
+    if (!state) return;
+    this.logins.delete(name);
+    state.child.kill();
   }
 
   /** Remove a server that is neither a catalog entry nor a claude.ai connector. */
@@ -350,7 +413,7 @@ export function parseCodexMcpList(out: string): { name: string; target: string; 
       transport: stdio ? "stdio" as const : "http" as const,
       envKeys: [...keys(t.env), ...(Array.isArray(t.env_vars) ? t.env_vars.filter((x): x is string => typeof x === "string") : [])],
       headerKeys: [...keys(t.http_headers), ...keys(t.env_http_headers), ...(typeof t.bearer_token_env_var === "string" ? ["Authorization"] : [])],
-      status: s.enabled === false ? "disabled" as const : "configured" as const,
+      status: s.enabled === false ? "disabled" as const : (raw as { auth_status?: unknown }).auth_status === "not_logged_in" ? "needs-auth" as const : "configured" as const,
     }];
   });
 }
