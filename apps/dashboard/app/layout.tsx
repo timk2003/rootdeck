@@ -5,9 +5,9 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Rootdeck",
-  description: "Your AI development workstation",
+  description: "Your server. Your agents. Your workspace.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.svg", apple: "/icon-192.png" },
+  icons: { icon: "/icon.svg", apple: "/icon-180.png" },
   robots: { index: false, follow: false },
 };
 

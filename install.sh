@@ -70,11 +70,16 @@ trap 'rm -rf -- "$build"' EXIT
 node_version=$(jq -er '[.[] | select(.version | startswith("v24."))][0].version' < <(https https://nodejs.org/dist/index.json))
 [[ $node_version =~ ^v24\.[0-9]+\.[0-9]+$ ]] || die 'Unable to determine the Node.js 24 release.'
 node_dir="node-$node_version-linux-$arch"
-if [[ ! -x "$PREFIX/$node_dir/bin/node" ]]; then
+installed_node=$("$PREFIX/$node_dir/bin/node" --version 2>/dev/null || true)
+if [[ $installed_node != "$node_version" || ! -s "$PREFIX/$node_dir/lib/node_modules/npm/bin/npm-cli.js" ]]; then
   https "https://nodejs.org/dist/$node_version/$node_dir.tar.xz" -o "$build/$node_dir.tar.xz"
   https "https://nodejs.org/dist/$node_version/SHASUMS256.txt" -o "$build/SHASUMS256.txt"
   (cd "$build" && awk -v file="$node_dir.tar.xz" '$2 == file' SHASUMS256.txt | sha256sum --strict -c -)
-  tar -xJf "$build/$node_dir.tar.xz" -C "$PREFIX" --no-same-owner
+  tar -xJf "$build/$node_dir.tar.xz" -C "$build" --no-same-owner
+  if [[ -e $PREFIX/$node_dir ]]; then
+    mv -- "$PREFIX/$node_dir" "$PREFIX/$node_dir.damaged.$(date +%s)"
+  fi
+  mv -- "$build/$node_dir" "$PREFIX/$node_dir"
 fi
 point_release node "$PREFIX/$node_dir"
 

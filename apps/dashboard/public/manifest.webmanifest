@@ -1,7 +1,7 @@
 {
   "name": "Rootdeck",
   "short_name": "Rootdeck",
-  "description": "Your AI development workstation",
+  "description": "Your server. Your agents. Your workspace.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
