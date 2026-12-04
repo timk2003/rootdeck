@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const password = "rootdeck-local-browser-test";
@@ -19,7 +21,7 @@ test("all dashboard routes render with authenticated backend data", async ({ pag
     const response = await page.goto(`/${route}/`);
     expect(response?.ok()).toBe(true);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${route} should fit the viewport`).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
   }
 });
 
@@ -62,4 +64,36 @@ test("starts and reattaches to a live terminal after losing connectivity", async
   await expect.poll(output).toContain("result:survived");
   await page.goto("/sessions/");
   await expect(page.getByRole("link", { name })).toBeVisible();
+});
+
+test("creates a project and imports reviewed Obsidian notes", async ({ page }, testInfo) => {
+  await signIn(page);
+  await page.goto("/projects/?new=1");
+  await page.getByRole("radio", { name: /^New repository/ }).check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const project = `vault-${testInfo.project.name}`;
+  await page.getByRole("textbox", { name: /^Name/ }).fill(project);
+  await page.getByRole("button", { name: "Create repository", exact: true }).click();
+  await page.getByRole("link", { name: new RegExp(project) }).click();
+  await expect(page.getByRole("heading", { name: project, exact: true })).toBeVisible();
+
+  const vault = testInfo.outputPath("Test Vault");
+  await mkdir(path.join(vault, "Work"), { recursive: true });
+  await mkdir(path.join(vault, ".obsidian"), { recursive: true });
+  await writeFile(path.join(vault, "Work", "Überblick.md"), "# Overview\n\nKeep the review notes here.\n");
+  await writeFile(path.join(vault, "Work", "secret.md"), "github_pat_" + "a".repeat(60));
+  await writeFile(path.join(vault, ".obsidian", "settings.md"), "Vault metadata.");
+  await page.goto("/memory/import/");
+  await page.getByRole("radio", { name: /^Obsidian vault/ }).check();
+  await page.locator("input[webkitdirectory]").setInputFiles(vault);
+  await expect(page.getByText("2 notes · 1 skipped", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /Destination for .*obsidian/ })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Destination for Test Vault/Work", exact: true }).selectOption({ label: project });
+  await page.getByRole("button", { name: "Review notes", exact: true }).click();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page.getByText("Contains a likely secret")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Import Work/secret.md", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Import 1 note", exact: true }).click();
+  await expect(page.getByText("1 accepted · 0 skipped · 0 remaining")).toBeVisible();
+  await expect(page.getByText("1 queued for extraction · 0 skipped")).toBeVisible();
 });

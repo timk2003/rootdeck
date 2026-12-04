@@ -1,366 +1,315 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, FileText, FolderOpen } from "lucide-react";
 import {
-  claudeMemoryLocation,
-  decodeClaudeFolder,
-  isHomeFolder,
-  looksSecret,
-  matchClaudeFolder,
-  parseClaudeMemory,
-  type ClaudeMemoryFile,
-  type Project,
+  claudeMemoryLocation, decodeClaudeFolder, isHomeFolder, isNotePath, isNoteSourceName, looksSecret,
+  matchClaudeFolder, MAX_IMPORT_BATCH_BYTES, MAX_IMPORT_BATCH_FILES, MAX_NOTE_BYTES, parseClaudeMemory,
+  type ComponentStatus, type DocumentImportResult, type NoteSource, type Project,
 } from "@rootdeck/shared";
-import { Button, Code, ErrorNote, Notice, PageHeader, Panel, Select, cx } from "@/components/ui";
+import { Button, Empty, ErrorNote, Notice, PageHeader, Panel, Select } from "@/components/ui";
+import { ProviderIcon } from "@/components/provider-icon";
+import { WizardProgress } from "@/components/wizard";
 import { post } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 
-const MAX_FILE = 200_000;
-const MAX_REQUEST_BYTES = 600_000;
+type Source = "claude" | NoteSource;
+type Step = "files" | "assign" | "review" | "results";
 const GLOBAL = "global";
+const STEPS = ["Choose files", "Assign projects", "Review notes", "Import"];
+const SOURCES: { id: Source; icon: string; label: string; detail: string }[] = [
+  { id: "claude", icon: "claude-code", label: "Claude Code", detail: "Select the ~/.claude/projects folder to find saved project memories." },
+  { id: "obsidian", icon: "obsidian", label: "Obsidian vault", detail: "Select the vault folder. Rootdeck reads its Markdown notes and keeps their folder paths." },
+  { id: "notion", icon: "notion", label: "Notion export", detail: "Unzip a Markdown & CSV export and select its folder. Rootdeck reads the Markdown pages." },
+  { id: "documents", icon: "documents", label: "Markdown and text", detail: "Select a folder or individual .md, .mdx, .markdown or .txt files, including AGENTS.md or CLAUDE.md." },
+];
 
-interface MemoryFile {
+interface Note {
   name: string;
+  title: string;
   content: string;
-  parsed: ClaudeMemoryFile;
-  secret: boolean;
+  blocked: string | null;
   selected: boolean;
 }
-interface Group {
-  folder: string;
-  files: MemoryFile[];
-  /** "" = skip, "global" = global preferences, otherwise a project id. */
-  target: string;
-}
-interface GroupResult {
-  folder: string;
-  target: string;
-  imported: string[];
-  skipped: { name: string; reason: string }[];
-  error?: string;
-}
-interface MemoryStatus {
-  provider: { provider: string | null; model: string | null };
-  components: { id: string; state: string }[];
-}
+interface Group { id: string; source: string; label: string; target: string; notes: Note[] }
+interface GroupResult extends DocumentImportResult { id: string; label: string; target: string }
+interface MemoryStatus { provider: { provider: string | null; model: string | null; configured: boolean }; components: ComponentStatus[] }
 
-type Step = "choose" | "assign" | "review" | "import";
-const STEPS: [Step, string][] = [["choose", "Choose folder"], ["assign", "Assign projects"], ["review", "Review"], ["import", "Import"]];
-
-async function readFolder(list: FileList, projects: Project[]): Promise<{ groups: Group[]; ignored: number }> {
-  const byFolder = new Map<string, MemoryFile[]>();
-  let ignored = 0;
-  for (const file of Array.from(list)) {
-    const loc = claudeMemoryLocation(file.webkitRelativePath || file.name);
-    if (!loc) continue;
-    if (file.size === 0 || file.size > MAX_FILE) {
-      ignored++;
-      continue;
-    }
-    const content = await file.text();
-    const parsed = parseClaudeMemory(loc.file, content);
-    const secret = looksSecret(content);
-    const files = byFolder.get(loc.folder) ?? [];
-    files.push({ name: loc.file, content, parsed, secret, selected: !secret && Boolean(parsed.body) });
-    byFolder.set(loc.folder, files);
+function location(file: File, source: Source) {
+  const relative = file.webkitRelativePath;
+  if (source === "claude") {
+    const found = claudeMemoryLocation(relative);
+    if (!found || !/^[\w.\- ]{1,200}$/.test(found.folder) || !/^[\w.\- ]+\.md$/i.test(found.file) || found.file.length > 200) return null;
+    return { id: found.folder, source: found.folder, label: decodeClaudeFolder(found.folder), name: found.file };
   }
-  const groups = [...byFolder.entries()]
-    .map(([folder, files]): Group => {
-      const match = matchClaudeFolder(folder, projects.filter((p) => !p.memoryOptOut));
-      return { folder, files: files.sort((a, b) => a.name.localeCompare(b.name)), target: match?.id ?? (isHomeFolder(folder) ? GLOBAL : "") };
-    })
-    .sort((a, b) => Number(Boolean(b.target)) - Number(Boolean(a.target)) || a.folder.localeCompare(b.folder));
-  return { groups, ignored };
+  const [first, ...rest] = (relative || file.name).split("/");
+  const root = relative ? first! : "Selected files";
+  const name = relative ? rest.join("/") : file.name;
+  if (!isNoteSourceName(root) || !isNotePath(source, name)) return null;
+  const label = rest.length > 1 ? `${root}/${rest[0]}` : root;
+  return { id: label, source: root, label, name };
 }
 
-/** Split a group's selected files into requests that stay under the API body limit. */
-function batches(files: MemoryFile[]): MemoryFile[][] {
-  const out: MemoryFile[][] = [];
-  let cur: MemoryFile[] = [];
+async function readFiles(files: FileList, source: Source, projects: Project[]) {
+  const groups = new Map<string, Group>();
+  const seen = new Set<string>();
+  let ignored = 0;
+  let unreadable = 0;
+  for (const file of Array.from(files)) {
+    const loc = location(file, source);
+    if (!loc) { ignored++; continue; }
+    const key = JSON.stringify([loc.source, loc.name]);
+    if (seen.has(key)) { ignored++; continue; }
+    seen.add(key);
+    let note: Note = { name: loc.name, title: loc.name, content: "", blocked: null, selected: false };
+    if (!file.size || file.size > MAX_NOTE_BYTES) note.blocked = file.size ? "Exceeds the 200 KB note limit" : "Empty file";
+    else {
+      try {
+        const content = await file.text();
+        const parsed = source === "claude" ? parseClaudeMemory(loc.name, content) : null;
+        const blocked = looksSecret(content) ? "Contains a likely secret" : !(parsed?.body ?? content.trim()) ? "Empty note" : /\u0000/.test(content) ? "Contains binary data" : null;
+        note = { ...note, title: parsed?.name ?? loc.name, content: blocked ? "" : content, blocked, selected: !blocked };
+      } catch {
+        unreadable++;
+        note.blocked = "Could not read the file";
+      }
+    }
+    const group = groups.get(loc.id);
+    if (group) group.notes.push(note);
+    else {
+      const match = source === "claude" ? matchClaudeFolder(loc.source, projects)?.id : null;
+      const target = match ?? (source === "claude" && isHomeFolder(loc.source) ? GLOBAL : "");
+      groups.set(loc.id, { id: loc.id, label: loc.label, source: loc.source, target, notes: [note] });
+    }
+  }
+  return { groups: [...groups.values()].sort((a, b) => a.label.localeCompare(b.label)), ignored, unreadable };
+}
+
+function batches(notes: Note[]) {
+  const textEncoder = new TextEncoder();
+  const result: Pick<Note, "name" | "content">[][] = [];
   let size = 0;
-  for (const f of files) {
-    if (cur.length && (cur.length >= 100 || size + f.content.length > MAX_REQUEST_BYTES)) {
-      out.push(cur);
-      cur = [];
+  for (const { name, content } of notes) {
+    const doc = { name, content };
+    const bytes = textEncoder.encode(JSON.stringify(doc)).length + 1;
+    let batch = result.at(-1);
+    if (!batch || batch.length >= MAX_IMPORT_BATCH_FILES || size + bytes > MAX_IMPORT_BATCH_BYTES) {
+      batch = [];
+      result.push(batch);
       size = 0;
     }
-    cur.push(f);
-    size += f.content.length;
+    batch.push(doc);
+    size += bytes;
   }
-  if (cur.length) out.push(cur);
-  return out;
+  return result;
 }
 
-function Stepper({ step }: { step: Step }) {
-  const at = STEPS.findIndex(([s]) => s === step);
-  return (
-    <ol className="mb-5 flex flex-wrap gap-x-5 gap-y-2 text-[13.5px]">
-      {STEPS.map(([s, label], i) => (
-        <li key={s} className={cx("flex items-center gap-2", i === at ? "font-semibold text-ink" : i < at ? "text-ink" : "text-faint")} aria-current={i === at ? "step" : undefined}>
-          <span className={cx("flex h-5 w-5 items-center justify-center rounded-full border text-[11.5px]", i < at ? "border-ok bg-ok text-paper" : i === at ? "border-ink" : "border-rule-strong")}>{i < at ? "✓" : i + 1}</span>
-          {label}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-export default function ClaudeMemoryImportPage() {
+export default function MemoryImportPage() {
   const projects = useApi<{ projects: Project[] }>("/projects");
   const memory = useApi<MemoryStatus>("/memory/status");
-  const input = useRef<HTMLInputElement>(null);
-  const [step, setStep] = useState<Step>("choose");
+  const folderInput = useRef<HTMLInputElement>(null);
+  const filesInput = useRef<HTMLInputElement>(null);
+  const [source, setSource] = useState<Source>("claude");
+  const [step, setStep] = useState<Step>("files");
   const [groups, setGroups] = useState<Group[]>([]);
-  const [ignored, setIgnored] = useState(0);
+  const [fileStats, setFileStats] = useState({ ignored: 0, unreadable: 0 });
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<Error | null>(null);
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [results, setResults] = useState<GroupResult[] | null>(null);
-  const [finished, setFinished] = useState(false);
-
-  const projectList = projects.data?.projects ?? [];
-  const projectName = (id: string) => (id === GLOBAL ? "Global preferences" : projectList.find((p) => p.id === id)?.name ?? "—");
-  const active = groups.filter((g) => g.target);
-  const selectedCount = active.reduce((n, g) => n + g.files.filter((f) => f.selected).length, 0);
-  const totalFiles = groups.reduce((n, g) => n + g.files.length, 0);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState({ resolved: 0, total: 0 });
+  const [results, setResults] = useState<GroupResult[]>([]);
+  const eligible = (projects.data?.projects ?? []).filter(({ memoryOptOut }) => !memoryOptOut);
+  const targetName = (id: string) => id === GLOBAL ? "Global preferences" : eligible.find((project) => project.id === id)?.name ?? "Unavailable project";
+  const assigned = groups.filter((group) => group.target === GLOBAL || eligible.some(({ id }) => id === group.target));
+  const jobs = assigned.map((group) => ({ group, notes: group.notes.filter(({ selected }) => selected) })).filter(({ notes }) => notes.length);
+  const count = jobs.reduce((total, { notes }) => total + notes.length, 0);
+  const usesHindsight = jobs.some(({ group }) => group.target !== GLOBAL);
   const provider = memory.data?.provider;
-  const hindsightDown = memory.data?.components.some((c) => (c.id === "memory-server" || c.id === "memory") && c.state !== "ok");
+  const memoryDown = memory.data?.components.some(({ id, state }) => (id === "memory-server" || id === "memory") && state !== "ok");
+  const canImport = count > 0 && (!usesHindsight || (provider?.configured && !memoryDown));
+  const processed = results.reduce((total, result) => total + result.imported.length, 0);
+  const skipped = results.reduce((total, result) => total + result.skipped.length, 0);
+  const update = (id: string, change: (group: Group) => Group) => setGroups((previous) => previous.map((group) => group.id === id ? change(group) : group));
 
-  const update = (folder: string, fn: (g: Group) => Group) => setGroups((gs) => gs.map((g) => (g.folder === folder ? fn(g) : g)));
-
-  async function onPick(list: FileList | null) {
-    if (!list?.length) return;
+  async function pick(files: FileList | null) {
+    if (!files?.length) return;
     setReading(true);
     setReadError(null);
     try {
-      const r = await readFolder(list, projectList);
-      if (!r.groups.length) throw new Error("No Claude Code memories found in this folder. Choose ~/.claude/projects (or ~/.claude).");
-      setGroups(r.groups);
-      setIgnored(r.ignored);
+      const result = await readFiles(files, source, eligible);
+      if (!result.groups.length) throw new Error(source === "claude" ? "No Claude Code memories found. Select ~/.claude/projects or ~/.claude." : "No supported notes found. Select the folder that contains your Markdown or text files.");
+      setGroups(result.groups);
+      setFileStats({ ignored: result.ignored, unreadable: result.unreadable });
+      setResults([]);
       setStep("assign");
-    } catch (e) {
-      setReadError(e as Error);
+    } catch (error) {
+      setReadError(error as Error);
     } finally {
       setReading(false);
-      if (input.current) input.current.value = "";
+      if (folderInput.current) folderInput.current.value = "";
+      if (filesInput.current) filesInput.current.value = "";
     }
   }
 
   async function runImport() {
-    setStep("import");
-    const jobs = active.map((g) => ({ g, files: g.files.filter((f) => f.selected) })).filter((j) => j.files.length);
-    setProgress({ done: 0, total: jobs.reduce((n, j) => n + j.files.length, 0) });
-    const out: GroupResult[] = [];
-    for (const { g, files } of jobs) {
-      const res: GroupResult = { folder: g.folder, target: g.target, imported: [], skipped: [] };
-      try {
-        for (const batch of batches(files)) {
-          const r = await post<{ imported: string[]; skipped: { name: string; reason: string }[] }>("/memory/import-claude", {
-            target: g.target === GLOBAL ? { kind: "global" } : { kind: "project", projectId: g.target },
-            source: g.folder,
-            documents: batch.map((f) => ({ name: f.name, content: f.content })),
-          });
-          res.imported.push(...r.imported);
-          res.skipped.push(...r.skipped);
-          setProgress((p) => ({ ...p, done: p.done + batch.length }));
+    if (!canImport || busy) return;
+    setBusy(true);
+    setStep("results");
+    setResults([]);
+    setProgress({ resolved: 0, total: count });
+    const output: GroupResult[] = [];
+    try {
+      for (const { group, notes } of jobs) {
+        const result: GroupResult = { id: group.id, label: group.label, target: group.target, imported: [], skipped: [] };
+        for (const documents of batches(notes)) {
+          try {
+            const response = source === "claude"
+              ? await post<DocumentImportResult>("/memory/import-claude", {
+                source: group.source, documents,
+                target: group.target === GLOBAL ? { kind: "global" } : { kind: "project", projectId: group.target },
+              })
+              : await post<DocumentImportResult>("/memory/import-documents", { format: source, source: group.source, projectId: group.target, documents });
+            result.imported.push(...response.imported);
+            result.skipped.push(...response.skipped);
+            const resolved = new Set([...response.imported, ...response.skipped.map(({ name }) => name)]);
+            update(group.id, (current) => ({ ...current, notes: current.notes.map((note) => resolved.has(note.name) ? { ...note, selected: false } : note) }));
+            setProgress((previous) => ({ ...previous, resolved: previous.resolved + resolved.size }));
+            if (response.error) {
+              result.error = response.error;
+              break;
+            }
+          } catch (error) {
+            result.error = (error as Error).message;
+            break;
+          }
         }
-      } catch (e) {
-        res.error = (e as Error).message;
+        output.push(result);
+        setResults([...output]);
       }
-      out.push(res);
-      setResults([...out]);
+    } finally {
+      setBusy(false);
     }
-    setResults(out);
-    setFinished(true);
   }
 
-  const reset = () => {
-    setFinished(false);
-    setGroups([]);
-    setResults(null);
-    setProgress({ done: 0, total: 0 });
-    setStep("choose");
-  };
+  const options = <>
+    <option value="">Skip</option>
+    {source === "claude" ? <option value={GLOBAL}>Global preferences</option> : null}
+    {eligible.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+  </>;
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <PageHeader title="Import Claude Code memories" description="Bring the memories Claude Code saved on your computer into this workstation, so both agents can recall them here." />
-      <Stepper step={step} />
+    <div className="mx-auto max-w-4xl space-y-4">
+      <Link href="/memory/" className="inline-flex items-center gap-1.5 font-semibold text-muted hover:text-ink"><ArrowLeft size={15} aria-hidden /> Memory</Link>
+      <PageHeader title="Import memories" description="Select local notes, assign them to projects and review what Rootdeck sends to Hindsight." />
+      <WizardProgress steps={STEPS} step={["files", "assign", "review", "results"].indexOf(step)} />
       <ErrorNote error={projects.error ?? memory.error} />
 
-      {step === "choose" ? (
-        <Panel title="1 · Choose the memory folder">
-          <div className="space-y-4">
-            <p>
-              Claude Code stores memories per project in <Code>~/.claude/projects/&lt;project&gt;/memory/</Code> on the computer where you use it. Select the folder <Code>~/.claude/projects</Code>. Only the memory files are read, in your browser; nothing else is uploaded.
-            </p>
-            <ul className="list-disc space-y-1 pl-5 text-muted">
-              <li>
-                <span className="text-ink">macOS:</span> in the dialog press <Code>⌘ ⇧ G</Code>, type <Code>~/.claude/projects</Code> and press Return, then click <span className="text-ink">Upload</span>.
-              </li>
-              <li>
-                <span className="text-ink">Linux and Windows:</span> show hidden folders in the dialog (<Code>Ctrl H</Code> on Linux) and open <Code>.claude/projects</Code> in your home folder.
-              </li>
-              <li>The browser may ask to confirm uploading many files. It only reads the memory files you review in the next steps.</li>
-            </ul>
-            <input
-              ref={input}
-              type="file"
-              multiple
-              hidden
-              {...{ webkitdirectory: "", directory: "" }}
-              onChange={(e) => void onPick(e.target.files)}
-            />
-            <div className="flex flex-wrap items-center gap-3">
-              <Button variant="primary" busy={reading} disabled={!projects.data} onClick={() => input.current?.click()}>
-                Choose folder…
-              </Button>
-              {reading ? <span className="text-muted">Reading memory files…</span> : null}
-            </div>
-            {projects.data && !projectList.length ? (
-              <Notice tone="signal">
-                No projects are registered yet. Memories can only go to a project (or the global preferences): <Link href="/projects/" className="underline underline-offset-2">add your projects</Link> first.
-              </Notice>
-            ) : null}
-            <ErrorNote error={readError} />
-          </div>
-        </Panel>
-      ) : null}
-
-      {step === "assign" ? (
-        <Panel title="2 · Assign each folder" aside={`${totalFiles} memories in ${groups.length} folders`}>
-          <div className="space-y-4">
-            <p className="text-muted">
-              Each folder belongs to one directory you worked in. Pick the project its memories go to. Folders of your home directory hold general preferences: they can go to the global preferences, which every agent session reads.
-              {ignored ? ` ${ignored} empty or oversized files were left out.` : ""}
-            </p>
-            <ul className="divide-y divide-rule rounded-[var(--radius-control)] border border-rule">
-              {groups.map((g) => (
-                <li key={g.folder} className="grid gap-2 px-3 py-2.5 sm:grid-cols-[1fr_minmax(200px,260px)] sm:items-center">
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-[13px]" title={g.folder}>{decodeClaudeFolder(g.folder)}</p>
-                    <p className="text-[12.5px] text-muted">{g.files.length} {g.files.length === 1 ? "memory" : "memories"}{g.target && g.target !== GLOBAL ? " · matched by name" : ""}</p>
-                  </div>
-                  <Select value={g.target} aria-label={`Target for ${decodeClaudeFolder(g.folder)}`} onChange={(e) => update(g.folder, (x) => ({ ...x, target: e.target.value }))}>
-                    <option value="">Skip</option>
-                    <option value={GLOBAL}>Global preferences</option>
-                    <optgroup label="Projects">
-                      {projectList.map((p) => (
-                        <option key={p.id} value={p.id} disabled={p.memoryOptOut}>
-                          {p.name}{p.memoryOptOut ? " (memory off)" : ""}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </Select>
-                </li>
-              ))}
-            </ul>
-            <div className="flex flex-wrap justify-between gap-2">
-              <Button variant="ghost" onClick={reset}>Back</Button>
-              <Button variant="primary" disabled={!active.length} onClick={() => setStep("review")}>
-                Review {active.length} {active.length === 1 ? "folder" : "folders"}
-              </Button>
-            </div>
-          </div>
-        </Panel>
-      ) : null}
-
-      {step === "review" ? (
-        <div className="space-y-4">
-          <Notice tone={hindsightDown || !provider?.provider ? "fail" : "info"}>
-            {hindsightDown ? (
-              "Hindsight memory is not available. Check its status on the Memory page before importing."
-            ) : provider?.provider ? (
-              <>Hindsight extracts facts from imported text with your memory provider <span className="font-medium">{provider.provider}{provider.model ? ` · ${provider.model}` : ""}</span>, so the selected memories are sent there. Leave out anything you do not want to share with that provider.</>
-            ) : (
-              <>No memory provider is configured. <Link href="/memory/" className="underline underline-offset-2">Choose one</Link> before importing into projects.</>
-            )}
-          </Notice>
-          {active.map((g) => (
-            <Panel
-              key={g.folder}
-              title={<>{decodeClaudeFolder(g.folder)} <span className="font-normal text-muted">→ {projectName(g.target)}</span></>}
-              aside={
-                <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => update(g.folder, (x) => { const all = x.files.every((f) => f.selected || f.secret || !f.parsed.body); return { ...x, files: x.files.map((f) => ({ ...f, selected: !all && !f.secret && Boolean(f.parsed.body) })) }; })}>
-                  Toggle all
-                </button>
-              }
-              pad={false}
-            >
-              <ul className="divide-y divide-rule">
-                {g.files.map((f) => (
-                  <li key={f.name} className="px-4 py-2.5">
-                    <div className="flex items-start gap-3">
-                      <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={f.selected}
-                        disabled={f.secret || !f.parsed.body}
-                        aria-label={`Import ${f.parsed.name}`}
-                        onChange={(e) => update(g.folder, (x) => ({ ...x, files: x.files.map((y) => (y.name === f.name ? { ...y, selected: e.target.checked } : y)) }))}
-                      />
-                      <details className="min-w-0 flex-1">
-                        <summary className="cursor-pointer list-none">
-                          <span className="font-medium">{f.parsed.name}</span>
-                          {f.parsed.type ? <span className="ml-2 rounded border border-rule-strong px-1.5 py-px text-[11.5px] text-muted">{f.parsed.type}</span> : null}
-                          {f.secret ? <span className="ml-2 text-[12.5px] text-fail">contains a likely secret: not imported</span> : null}
-                          {!f.parsed.body ? <span className="ml-2 text-[12.5px] text-muted">empty</span> : null}
-                          {f.parsed.description ? <span className="block text-[12.5px] text-muted">{f.parsed.description}</span> : null}
-                        </summary>
-                        <pre className="mt-2 max-h-64 overflow-auto rounded-[var(--radius-control)] bg-paper p-3 font-mono text-[12px] whitespace-pre-wrap">{f.parsed.body}</pre>
-                      </details>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          ))}
-          <div className="flex flex-wrap justify-between gap-2">
-            <Button variant="ghost" onClick={() => setStep("assign")}>Back</Button>
-            <Button variant="primary" disabled={!selectedCount || hindsightDown} onClick={() => void runImport()}>
-              Import {selectedCount} {selectedCount === 1 ? "memory" : "memories"}
-            </Button>
-          </div>
+      {step === "files" ? <Panel title="Choose a source">
+        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Memory source">
+          {SOURCES.map(({ id, icon, label, detail }) => <label className="rd-option" key={id}>
+            <ProviderIcon id={icon} />
+            <span className="min-w-0 flex-1"><span className="block font-bold">{label}</span><span className="block text-xs text-muted">{detail}</span></span>
+            <input type="radio" name="source" disabled={reading} checked={source === id} onChange={() => { setSource(id); setReadError(null); }} />
+          </label>)}
         </div>
-      ) : null}
+        <input ref={folderInput} type="file" multiple hidden {...{ webkitdirectory: "", directory: "" }} onChange={(event) => void pick(event.target.files)} />
+        <input ref={filesInput} type="file" multiple hidden accept=".md,.mdx,.markdown,.txt" onChange={(event) => void pick(event.target.files)} />
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="primary" busy={reading} disabled={!projects.data} onClick={() => folderInput.current?.click()}><FolderOpen size={16} aria-hidden /> Choose folder</Button>
+          {source === "documents" ? <Button busy={reading} disabled={!projects.data} onClick={() => filesInput.current?.click()}><FileText size={16} aria-hidden /> Choose files</Button> : null}
+        </div>
+        <p className="mt-3 text-xs text-muted">Files stay in this browser until you start the import. Attachments, hidden folders and app settings are skipped.</p>
+        <div className="mt-3"><ErrorNote error={readError} /></div>
+      </Panel> : null}
 
-      {step === "import" ? (
-        <Panel title={finished ? "4 · Done" : "4 · Importing…"}>
-          <div className="space-y-4">
-            <div>
-              <div className="h-2 overflow-hidden rounded-full bg-rule" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
-                <div className="h-full bg-ok transition-[width]" style={{ width: `${progress.total ? (100 * progress.done) / progress.total : 0}%` }} />
-              </div>
-              <p className="mt-1.5 text-[12.5px] text-muted">{progress.done} of {progress.total} sent</p>
-            </div>
-            {results?.length ? (
-              <ul className="divide-y divide-rule rounded-[var(--radius-control)] border border-rule">
-                {results.map((r) => (
-                  <li key={r.folder} className="px-3 py-2.5">
-                    <p className="font-medium">
-                      {projectName(r.target)} <span className="font-normal text-muted">from {decodeClaudeFolder(r.folder)}</span>
-                    </p>
-                    {r.error ? <p className="text-[13px] text-fail">{r.error}</p> : <p className="text-[13px] text-muted">{r.imported.length} imported{r.skipped.length ? `, ${r.skipped.length} skipped` : ""}</p>}
-                    {r.skipped.map((s) => (
-                      <p key={s.name} className="text-[12.5px] text-muted">· {s.name}: {s.reason}</p>
-                    ))}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {finished ? (
-              <>
-                <p className="text-muted">Hindsight processes the memories in the background; facts appear in the project banks within a few minutes. Importing the same files again replaces them instead of adding duplicates.</p>
-                <div className="flex flex-wrap gap-2">
-                  <Link href="/memory/" className="inline-flex h-9 items-center rounded-[var(--radius-control)] bg-ink px-3.5 text-sm font-medium text-paper hover:bg-ink/85">Open Memory</Link>
-                  <Button variant="ghost" onClick={reset}>Import more</Button>
-                </div>
-              </>
-            ) : null}
-          </div>
-        </Panel>
-      ) : null}
+      {step === "assign" ? <Panel title="Assign each folder">
+        <div className="space-y-4">
+          {(fileStats.ignored || fileStats.unreadable) ? <p className="text-sm text-muted">{fileStats.ignored} unsupported, hidden or duplicate files skipped. {fileStats.unreadable ? `${fileStats.unreadable} files could not be read.` : ""}</p> : null}
+          {!eligible.length && source !== "claude" ? <Notice tone="signal">Add a project with memory enabled before importing. <Link className="underline" href="/projects/?new=1">Add project</Link></Notice> : null}
+          {groups.length > 1 ? <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="bulk-bank" className="font-semibold">Set destination for all folders</label>
+            <Select id="bulk-bank" className="w-full sm:w-56" value="" onChange={(event) => {
+              const target = event.target.value;
+              setGroups((items) => items.map((item) => ({ ...item, target: target === "skip-all" ? "" : target })));
+            }}><option value="" disabled>Choose destination</option><option value="skip-all">Skip all</option>{source === "claude" ? <option value={GLOBAL}>Global preferences</option> : null}{eligible.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</Select>
+          </div> : null}
+          <ul className="divide-y divide-rule rounded-xl border border-rule bg-raised">
+            {groups.map((group) => <li key={group.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_220px] sm:items-center">
+              <div className="min-w-0"><p className="break-words font-bold">{group.label}</p><p className="text-xs text-muted">{group.notes.length} notes · {group.notes.filter(({ blocked }) => blocked).length} skipped</p></div>
+              <Select value={group.target} aria-label={`Destination for ${group.label}`} onChange={(event) => update(group.id, (item) => ({ ...item, target: event.target.value }))}>{options}</Select>
+            </li>)}
+          </ul>
+          <div className="flex justify-between gap-2"><Button variant="ghost" onClick={() => setStep("files")}><ArrowLeft size={15} aria-hidden /> Back</Button><Button variant="primary" disabled={!assigned.length} onClick={() => setStep("review")}>Review notes <ArrowRight size={15} aria-hidden /></Button></div>
+        </div>
+      </Panel> : null}
+
+      {step === "review" ? <>
+        {usesHindsight ? <Notice tone={canImport ? "info" : "signal"}>
+          {provider?.configured && !memoryDown ? <>Hindsight sends selected project notes to <strong>{provider.provider}{provider.model ? ` · ${provider.model}` : ""}</strong> for fact extraction. Review private or sensitive content before importing.</> : <>Hindsight and an inference provider must be ready to import project notes. <Link href="/memory/" className="underline">Check Memory settings</Link>.</>}
+        </Notice> : null}
+        {jobs.some(({ group }) => group.target === GLOBAL) ? <Notice>Global preferences are added to the personal instruction files read by both agents.</Notice> : null}
+        {assigned.map((group) => <NoteGroup key={group.id} group={group} destination={targetName(group.target)} change={(notes) => update(group.id, (item) => ({ ...item, notes }))} />)}
+        {assigned.length ? null : <Empty title="No folders have a destination" />}
+        <div className="flex justify-between gap-2"><Button variant="ghost" onClick={() => setStep("assign")}><ArrowLeft size={15} aria-hidden /> Back</Button><Button variant="primary" disabled={!canImport} onClick={() => void runImport()}>Import {count} {count === 1 ? "note" : "notes"}</Button></div>
+      </> : null}
+
+      {step === "results" ? <Panel title={busy ? "Importing notes…" : "Import results"}>
+        <div className="space-y-4">
+          <progress aria-label="Notes processed" className="h-2 w-full accent-ok" value={progress.resolved} max={progress.total || 1} />
+          <p role="status" className="text-sm text-muted">{busy ? `${progress.resolved} of ${progress.total} notes processed` : `${processed} accepted · ${skipped} skipped · ${progress.total - progress.resolved} remaining`}</p>
+          <ul className="space-y-2">
+            {results.map((result) => <li className="rounded-xl border border-rule p-3" key={result.id}>
+              <p className="break-words font-bold">{result.label} → {targetName(result.target)}</p>
+              <p className="text-sm text-muted">{result.imported.length} {result.target === GLOBAL ? "saved" : "queued for extraction"} · {result.skipped.length} skipped</p>
+              {result.error ? <p className="text-sm text-fail">{result.error}</p> : null}
+              {result.skipped.length ? <details className="mt-1 text-sm text-muted"><summary>Skipped files</summary><ul className="space-y-1 pt-1">{result.skipped.map(({ name, reason }) => <li key={name}>{name} · {reason}</li>)}</ul></details> : null}
+            </li>)}
+          </ul>
+          {busy ? null : <div className="flex flex-wrap gap-2">
+            <Link href="/memory/" className="inline-flex min-h-10 items-center rounded-[var(--radius-control)] bg-accent px-4 font-bold text-accent-ink">Open Memory</Link>
+            {count ? <Button onClick={() => setStep("review")}>Review remaining notes</Button> : null}
+            <Button variant="ghost" onClick={() => setStep("files")}>Import more</Button>
+          </div>}
+        </div>
+      </Panel> : null}
     </div>
+  );
+}
+
+function NoteGroup({ group, destination, change }: { group: Group; destination: string; change: (notes: Note[]) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
+  const available = group.notes.filter(({ blocked }) => !blocked);
+  const selected = available.filter(({ selected }) => selected).length;
+  const visible = expanded ? group.notes.filter((note) => note.name.toLowerCase().includes(query.trim().toLowerCase())) : [];
+  return <Panel title={<span className="break-words">{group.label} <span className="font-normal text-muted">→ {destination}</span></span>} aside={<Button size="sm" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>{expanded ? "Hide notes" : "Review"}</Button>}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-muted">{selected} of {available.length} selected{group.notes.length > available.length ? ` · ${group.notes.length - available.length} skipped` : ""}</p>
+      {available.length ? <Button size="sm" variant="ghost" onClick={() => change(group.notes.map((note) => ({ ...note, selected: !note.blocked && selected < available.length })))}>{selected === available.length ? "Clear selection" : "Select all"}</Button> : null}
+    </div>
+    {expanded ? <div className="mt-3 space-y-2">
+      {group.notes.length > 10 ? <input className="w-full rounded-[var(--radius-control)] border border-rule-strong bg-raised px-3 py-2" type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label={`Filter notes in ${group.label}`} placeholder="Filter by file path" /> : null}
+      <ul className="max-h-96 divide-y divide-rule overflow-auto">
+        {visible.map((note) => <li className="flex items-start gap-3 py-2" key={note.name}>
+          <input className="mt-1.5" type="checkbox" aria-label={`Import ${note.name}`} checked={note.selected} disabled={Boolean(note.blocked)} onChange={(event) => change(group.notes.map((entry) => entry === note ? { ...entry, selected: event.target.checked } : entry))} />
+          {note.blocked ? <p className="min-w-0 break-words">{note.name} <span className="text-muted">· {note.blocked}</span></p> : <NotePreview note={note} />}
+        </li>)}
+      </ul>
+      {!visible.length ? <p className="text-sm text-muted">No matching notes.</p> : null}
+    </div> : null}
+  </Panel>;
+}
+
+
+function NotePreview({ note }: { note: Note }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="min-w-0 flex-1 break-words" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer font-semibold">
+        {note.title}{note.title !== note.name ? <span className="ml-1.5 text-xs font-normal text-muted">{note.name}</span> : null}
+      </summary>
+      {open ? <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-paper p-3 font-mono text-xs whitespace-pre-wrap">{note.content}</pre> : null}
+    </details>
   );
 }

@@ -14,6 +14,11 @@ import {
   CreateProjectInput,
   CreateSessionInput,
   LoginInput,
+  isNotePath,
+  isNoteSourceName,
+  MAX_IMPORT_BATCH_FILES,
+  MAX_NOTE_BYTES,
+  NOTE_SOURCES,
   MemoryRetainInput,
   MemorySearchInput,
   ProjectMemoryInput,
@@ -533,6 +538,21 @@ export function buildApi(ws: Workstation, hub: Hub) {
     if (!project) throw new HttpError(404, "not_found", "Unknown project");
     if (project.memoryOptOut) throw new HttpError(409, "opted_out", `Memory is disabled for ${project.name}`);
     return c.json(await ws.memory.importClaudeMemories(project, input.source, input.documents, c.get("actor")));
+  });
+  api.post("/memory/import-documents", async (c) => {
+    const input = await body(c, z.object({
+      projectId: z.uuid(),
+      format: z.enum(NOTE_SOURCES),
+      source: z.string().refine(isNoteSourceName, "Invalid source name"),
+      documents: z.array(z.object({
+        name: z.string().max(1200),
+        content: z.string().max(MAX_NOTE_BYTES).refine((text) => Buffer.byteLength(text) <= MAX_NOTE_BYTES, "Note exceeds the byte limit"),
+      })).min(1).max(MAX_IMPORT_BATCH_FILES),
+    }).refine((value) => value.documents.every(({ name }) => isNotePath(value.format, name)), "Invalid note path or file type"));
+    const project = ws.projects.get(input.projectId);
+    if (!project) throw new HttpError(404, "not_found", "Unknown project");
+    if (project.memoryOptOut) throw new HttpError(409, "opted_out", "Memory is disabled for this project");
+    return c.json(await ws.memory.importDocuments(project, input.format, input.source, input.documents, c.get("actor")));
   });
   api.post("/memory/import", async (c) => {
     const { projectId, path: p } = await body(c, z.object({ projectId: z.string().uuid(), path: z.string().min(1).max(4096) }));

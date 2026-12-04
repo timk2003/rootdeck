@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { looksSecret, parseClaudeMemory, type ClaudeMemoryFile, type ComponentStatus, type Config, type Project } from "@rootdeck/shared";
+import { looksSecret, NOTE_SOURCE_LABEL, parseClaudeMemory, type ClaudeMemoryFile, type ComponentStatus, type Config, type DocumentImportResult, type NoteSource, type Project } from "@rootdeck/shared";
 import type { Journal } from "../activity.ts";
 import { run } from "../exec.ts";
 import { readJson, writeFileAtomic } from "../fsutil.ts";
@@ -265,22 +266,53 @@ export class MemoryService {
    * source folder and name, so importing the same file again replaces it.
    */
   async importClaudeMemories(project: Project, source: string, docs: ImportedDocument[], actor: string): Promise<DocumentImportResult> {
+    return this.queueDocuments(project, "Claude Code", docs, actor, (doc) => {
+      const parsed = parseClaudeMemory(doc.name, doc.content);
+      return {
+        content: parsed.body ? `# ${parsed.name}\n\n${parsed.body}` : "",
+        context: `Claude Code memory "${parsed.name}"${parsed.description ? `: ${parsed.description}` : ""}`,
+        id: `claude-code-memory:${source}/${doc.name}`,
+        metadata: { source: `claude-code:${source}/${doc.name}`, imported_by: "rootdeck", ...(parsed.type ? { memory_type: parsed.type } : {}) },
+      };
+    });
+  }
+
+  async importDocuments(project: Project, format: NoteSource, source: string, docs: ImportedDocument[], actor: string): Promise<DocumentImportResult> {
+    const label = NOTE_SOURCE_LABEL[format];
+    return this.queueDocuments(project, label, docs, actor, (doc) => {
+      const origin = `${source}/${doc.name}`;
+      const digest = createHash("sha256").update(origin).digest("hex");
+      return {
+        content: doc.content.trim(),
+        context: `Imported from ${label}: ${origin}`,
+        id: `browser-import:${format}:${digest}`,
+        metadata: { source: origin, source_format: format, imported_by: "rootdeck" },
+      };
+    });
+  }
+
+  private async queueDocuments(
+    project: Project, label: string, docs: ImportedDocument[], actor: string,
+    prepare: (doc: ImportedDocument) => { content: string; context: string; id: string; metadata: Record<string, string> },
+  ): Promise<DocumentImportResult> {
     const result: DocumentImportResult = { imported: [], skipped: [] };
-    for (const d of docs) {
-      const parsed = parseClaudeMemory(d.name, d.content);
-      if (!parsed.body) result.skipped.push({ name: d.name, reason: "empty" });
-      else if (looksSecret(d.content)) result.skipped.push({ name: d.name, reason: "contains a likely secret" });
+    for (const doc of docs) {
+      const { content, context, id, metadata } = prepare(doc);
+      if (!content) result.skipped.push({ name: doc.name, reason: "empty" });
+      else if (looksSecret(doc.content)) result.skipped.push({ name: doc.name, reason: "contains a likely secret" });
       else {
-        const context = `Claude Code memory "${parsed.name}"${parsed.description ? `: ${parsed.description}` : ""}`.slice(0, 500);
-        await this.client.retain(project.memoryBank, `# ${parsed.name}\n\n${parsed.body}`, context, `claude-code-memory:${source}/${d.name}`, {
-          source: `claude-code:${source}/${d.name}`,
-          imported_by: "rootdeck",
-          ...(parsed.type ? { memory_type: parsed.type } : {}),
-        });
-        result.imported.push(d.name);
+        try {
+          await this.client.retain(project.memoryBank, content, context.slice(0, 500), id, metadata);
+          result.imported.push(doc.name);
+        } catch {
+          result.error = `Hindsight could not accept ${doc.name}. Check the memory service and retry the remaining notes.`;
+          break;
+        }
       }
     }
-    this.opts.journal.record("memory", `Imported ${result.imported.length} Claude Code memories into ${project.name}`, { actor, detail: result.skipped.length ? `${result.skipped.length} skipped` : undefined });
+    this.opts.journal.record("memory", `Queued ${result.imported.length} ${label} notes in ${project.name}`, {
+      actor, severity: result.error ? "warning" : "info", detail: result.skipped.length ? `${result.skipped.length} skipped` : undefined,
+    });
     return result;
   }
 
@@ -353,11 +385,6 @@ export interface ImportedDocument {
   name: string;
   content: string;
 }
-export interface DocumentImportResult {
-  imported: string[];
-  skipped: { name: string; reason: string }[];
-}
-
 /** Section appended to the global preferences for one imported memory file. */
 export function globalPreferenceSection(doc: ClaudeMemoryFile): string {
   return `### ${doc.name}${doc.description ? `\n_${doc.description}_` : ""}\n\n${doc.body}`;
