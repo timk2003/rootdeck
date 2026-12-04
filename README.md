@@ -7,7 +7,7 @@
     <a href="https://github.com/timk2003/rootdeck/actions/workflows/ci.yml"><img src="https://github.com/timk2003/rootdeck/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="./LICENSE">Apache-2.0</a>
   </p>
-  <p><a href="#quick-start">Quick start</a> · <a href="#what-rootdeck-does">Features</a> · <a href="#import-your-existing-memory">Memory import</a> · <a href="#development">Development</a></p>
+  <p><a href="#quick-start">Quick start</a> · <a href="#what-rootdeck-does">Features</a> · <a href="#import-your-existing-memory">Memory import</a> · <a href="#roadmap">Roadmap</a> · <a href="#development">Development</a></p>
 </div>
 
 Rootdeck installs the pieces of a remote agent workstation together: a private dashboard, persistent tmux sessions, a management CLI, Git workspaces, workstation telemetry, shared project memory and encrypted backups. It uses the Claude Code and Codex CLIs to run agents on infrastructure you control.
@@ -15,6 +15,10 @@ Rootdeck installs the pieces of a remote agent workstation together: a private d
 ![Rootdeck overview showing workstation load, system health, sessions and provider limits](./docs/assets/dashboard.png)
 
 *Dashboard shown with example data.*
+
+[![Rootdeck in 20 seconds: watch the overview video](./docs/assets/rootdeck-intro.jpg)](https://github.com/timk2003/rootdeck/raw/main/docs/assets/rootdeck-intro.mp4)
+
+*Rootdeck in 20 seconds. Select the image to play the video.*
 
 ## What Rootdeck does
 
@@ -143,6 +147,14 @@ For dashboard connectivity, start with `sudo rootdeck doctor`, `sudo tailscale s
 The daemon listens on `127.0.0.1:7600`. Tailscale Serve provides the private HTTPS entry point. The daemon, agents and browser terminal run as the `rootdeck` OS user. Hindsight runs separately in a container with a persistent database volume and loopback-bound ports.
 
 Rootdeck is designed for one trusted operator. A signed-in user with terminal access can execute commands as the workstation user and read that user's files. Use separate workstations for separate trust boundaries. Review installed repositories, agent hooks and MCP servers before giving them workstation access. See the [security policy](./SECURITY.md) for credential handling and vulnerability reporting.
+
+## Roadmap
+
+Planned work. None of it ships yet, and scope or order can change.
+
+- **More coding agents.** Support agent CLIs beyond Claude Code and Codex.
+- **Webhook notifications.** Send session and workstation events to a webhook, for example to [HookTap](https://hooktap.me).
+- **More operating systems.** Run Rootdeck on hosts other than Ubuntu.
 
 ## Development
 
