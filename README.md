@@ -79,7 +79,7 @@ Configure a provider under **Memory → Inference provider**. Install the agent 
 | Notion | An unzipped **Markdown & CSV** export. Markdown pages are supported. |
 | Local documents | A folder or individual Markdown and text files, including `AGENTS.md`, `CLAUDE.md` and exported notes. |
 
-Assign folders to projects and review the selected notes before importing. Obsidian attachments, app settings and hidden folders are skipped. Supported text formats are `.md`, `.markdown`, plus `.mdx` and `.txt` for local documents. Each note can be up to 200 KB. Source files are read locally during review. Imported project text goes to Hindsight and its configured inference provider for extraction. Rootdeck flags likely secrets, and you control which content leaves the browser.
+Assign folders to a project or to **General memories**, a workspace-wide Hindsight bank you can search from the Memory page. Review the selected notes before importing. Obsidian attachments, app settings and hidden folders are skipped. Supported text formats are `.md`, `.markdown`, plus `.mdx` and `.txt` for local documents. Each note can be up to 200 KB. Source files are read locally during review. Imported project text goes to Hindsight and its configured inference provider for extraction. Rootdeck flags likely secrets, and you control which content leaves the browser.
 
 Importing the same relative file from the same source into the same bank reuses its document ID. The results distinguish queued notes, skipped files and notes that need another attempt. Moving or renaming a file gives it a new import identity.
 

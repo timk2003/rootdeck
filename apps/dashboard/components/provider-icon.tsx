@@ -1,19 +1,19 @@
 import { Archive, Box, Cloud, Database, FileText, HardDrive, KeyRound, Plug, Terminal } from "lucide-react";
-import { cx } from "./ui";
+import type { CSSProperties } from "react";
 
-const brands: Record<string, { asset: string; tone: string }> = {
-  "claude-code": { asset: "claude", tone: "bg-[#f7e6dd] text-[#9c4c32]" },
-  codex: { asset: "openai", tone: "bg-[#e3efe8] text-[#24543d]" },
-  obsidian: { asset: "obsidian", tone: "bg-[#eee6f8] text-[#653ca0]" },
-  notion: { asset: "notion", tone: "bg-[#eeeef1] text-[#222328]" },
-  gemini: { asset: "googlegemini", tone: "bg-[#eaeafb] text-[#49499e]" },
-  ollama: { asset: "ollama", tone: "bg-[#ecefeb] text-[#2c3b31]" },
-  github: { asset: "github", tone: "bg-[#ebeaf1] text-[#302d47]" },
-  docker: { asset: "docker", tone: "bg-[#e3effc] text-[#1b62ad]" },
-  git: { asset: "git", tone: "bg-[#fae8e1] text-[#a14631]" },
-  tailscale: { asset: "tailscale", tone: "bg-[#e8edeb] text-[#343e38]" },
-  postgresql: { asset: "postgresql", tone: "bg-[#e4edf7] text-[#2c5a85]" },
-  "hetzner-storagebox": { asset: "hetzner", tone: "bg-[#fbe6e7] text-[#ae2435]" },
+const brands: Record<string, { asset: string; surface: string; ink: string }> = {
+  "claude-code": { asset: "claude", surface: "#f7e6dd", ink: "#9c4c32" },
+  codex: { asset: "openai", surface: "#e3efe8", ink: "#24543d" },
+  obsidian: { asset: "obsidian", surface: "#eee6f8", ink: "#653ca0" },
+  notion: { asset: "notion", surface: "#eeeef1", ink: "#222328" },
+  gemini: { asset: "googlegemini", surface: "#eaeafb", ink: "#49499e" },
+  ollama: { asset: "ollama", surface: "#ecefeb", ink: "#2c3b31" },
+  github: { asset: "github", surface: "#ebeaf1", ink: "#302d47" },
+  docker: { asset: "docker", surface: "#e3effc", ink: "#1b62ad" },
+  git: { asset: "git", surface: "#fae8e1", ink: "#a14631" },
+  tailscale: { asset: "tailscale", surface: "#e8edeb", ink: "#343e38" },
+  postgresql: { asset: "postgresql", surface: "#e4edf7", ink: "#2c5a85" },
+  "hetzner-storagebox": { asset: "hetzner", surface: "#fbe6e7", ink: "#ae2435" },
 };
 
 const symbols: Record<string, typeof Box> = {
@@ -27,7 +27,12 @@ export function ProviderIcon({ id, size = 34 }: { id: string; size?: number }) {
   const Icon = (Object.hasOwn(symbols, key) ? symbols[key] : undefined) ?? Box;
   const mark = Math.round(size * .49);
   return (
-    <span aria-hidden="true" className={cx("inline-grid shrink-0 place-items-center rounded-[28%]", brand?.tone ?? "bg-accent-soft text-ink")} style={{ width: size, height: size }}>
+    <span aria-hidden="true" className={brand ? "rd-provider-icon" : "rd-icon-tile"}
+      style={{
+        width: size,
+        height: size,
+        ...(brand ? { "--provider-surface": brand.surface, "--provider-ink": brand.ink } : {}),
+      } as CSSProperties}>
       {brand ? (
         <span className="block bg-current" style={{ width: mark, height: mark, mask: `url(/providers/${brand.asset}.svg) center / contain no-repeat` }} />
       ) : <Icon size={mark} strokeWidth={1.8} />}

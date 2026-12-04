@@ -1,24 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { get } from "./api";
 
 // ---------- realtime event bus (one EventSource per tab) ----------
 type Listener = (data: any) => void;
 const listeners = new Map<string, Set<Listener>>();
 let source: EventSource | null = null;
-let connected = false;
-const connListeners = new Set<() => void>();
-
 function ensureSource() {
   if (source || typeof window === "undefined") return;
   source = new EventSource("/api/v1/events", { withCredentials: true });
-  const setConn = (v: boolean) => {
-    connected = v;
-    connListeners.forEach((l) => l());
-  };
-  source.addEventListener("hello", () => setConn(true));
-  source.onerror = () => setConn(false);
   for (const ev of ["sessions", "activity", "system", "notifications"]) {
     source.addEventListener(ev, (e) => {
       const data = JSON.parse((e as MessageEvent).data);
@@ -30,8 +21,6 @@ function ensureSource() {
 export function closeEvents() {
   source?.close();
   source = null;
-  connected = false;
-  connListeners.forEach((listener) => listener());
 }
 
 export function useEvent(event: string, fn: Listener) {
@@ -46,17 +35,6 @@ export function useEvent(event: string, fn: Listener) {
       listeners.get(event)?.delete(l);
     };
   }, [event]);
-}
-
-export function useLive(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      connListeners.add(cb);
-      return () => connListeners.delete(cb);
-    },
-    () => connected,
-    () => false,
-  );
 }
 
 // ---------- data fetching ----------

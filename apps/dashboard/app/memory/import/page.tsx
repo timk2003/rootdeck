@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, FileText, FolderOpen } from "lucide-react";
 import {
-  claudeMemoryLocation, decodeClaudeFolder, isHomeFolder, isNotePath, isNoteSourceName, looksSecret,
+  claudeMemoryLocation, decodeClaudeFolder, GENERAL_MEMORY_BANK, isHomeFolder, isNotePath, isNoteSourceName, looksSecret,
   matchClaudeFolder, MAX_IMPORT_BATCH_BYTES, MAX_IMPORT_BATCH_FILES, MAX_NOTE_BYTES, parseClaudeMemory,
   type ComponentStatus, type DocumentImportResult, type NoteSource, type Project,
 } from "@rootdeck/shared";
@@ -17,7 +17,8 @@ import { useApi } from "@/lib/hooks";
 type Source = "claude" | NoteSource;
 type Step = "files" | "assign" | "review" | "results";
 const GLOBAL = "global";
-const STEPS = ["Choose files", "Assign projects", "Review notes", "Import"];
+const GENERAL = "general";
+const STEPS = ["Choose files", "Choose destinations", "Review notes", "Import"];
 const SOURCES: { id: Source; icon: string; label: string; detail: string }[] = [
   { id: "claude", icon: "claude-code", label: "Claude Code", detail: "Select the ~/.claude/projects folder to find saved project memories." },
   { id: "obsidian", icon: "obsidian", label: "Obsidian vault", detail: "Select the vault folder. Rootdeck reads its Markdown notes and keeps their folder paths." },
@@ -120,8 +121,8 @@ export default function MemoryImportPage() {
   const [progress, setProgress] = useState({ resolved: 0, total: 0 });
   const [results, setResults] = useState<GroupResult[]>([]);
   const eligible = (projects.data?.projects ?? []).filter(({ memoryOptOut }) => !memoryOptOut);
-  const targetName = (id: string) => id === GLOBAL ? "Global preferences" : eligible.find((project) => project.id === id)?.name ?? "Unavailable project";
-  const assigned = groups.filter((group) => group.target === GLOBAL || eligible.some(({ id }) => id === group.target));
+  const targetName = (id: string) => id === GLOBAL ? "Global preferences" : id === GENERAL ? "General memories" : eligible.find((project) => project.id === id)?.name ?? "Unavailable project";
+  const assigned = groups.filter((group) => group.target === GLOBAL || group.target === GENERAL || eligible.some(({ id }) => id === group.target));
   const jobs = assigned.map((group) => ({ group, notes: group.notes.filter(({ selected }) => selected) })).filter(({ notes }) => notes.length);
   const count = jobs.reduce((total, { notes }) => total + notes.length, 0);
   const usesHindsight = jobs.some(({ group }) => group.target !== GLOBAL);
@@ -167,9 +168,9 @@ export default function MemoryImportPage() {
             const response = source === "claude"
               ? await post<DocumentImportResult>("/memory/import-claude", {
                 source: group.source, documents,
-                target: group.target === GLOBAL ? { kind: "global" } : { kind: "project", projectId: group.target },
+                target: group.target === GLOBAL || group.target === GENERAL ? { kind: group.target } : { kind: "project", projectId: group.target },
               })
-              : await post<DocumentImportResult>("/memory/import-documents", { format: source, source: group.source, projectId: group.target, documents });
+              : await post<DocumentImportResult>("/memory/import-documents", { format: source, source: group.source, projectId: group.target === GENERAL ? null : group.target, documents });
             result.imported.push(...response.imported);
             result.skipped.push(...response.skipped);
             const resolved = new Set([...response.imported, ...response.skipped.map(({ name }) => name)]);
@@ -192,8 +193,8 @@ export default function MemoryImportPage() {
     }
   }
 
-  const options = <>
-    <option value="">Skip</option>
+  const destinations = <>
+    <option value={GENERAL}>General memories</option>
     {source === "claude" ? <option value={GLOBAL}>Global preferences</option> : null}
     {eligible.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
   </>;
@@ -201,7 +202,7 @@ export default function MemoryImportPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <Link href="/memory/" className="inline-flex items-center gap-1.5 font-semibold text-muted hover:text-ink"><ArrowLeft size={15} aria-hidden /> Memory</Link>
-      <PageHeader title="Import memories" description="Select local notes, assign them to projects and review what Rootdeck sends to Hindsight." />
+      <PageHeader title="Import memories" description="Select local notes, choose a memory destination and review what Rootdeck sends to Hindsight." />
       <WizardProgress steps={STEPS} step={["files", "assign", "review", "results"].indexOf(step)} />
       <ErrorNote error={projects.error ?? memory.error} />
 
@@ -226,18 +227,18 @@ export default function MemoryImportPage() {
       {step === "assign" ? <Panel title="Assign each folder">
         <div className="space-y-4">
           {(fileStats.ignored || fileStats.unreadable) ? <p className="text-sm text-muted">{fileStats.ignored} unsupported, hidden or duplicate files skipped. {fileStats.unreadable ? `${fileStats.unreadable} files could not be read.` : ""}</p> : null}
-          {!eligible.length && source !== "claude" ? <Notice tone="signal">Add a project with memory enabled before importing. <Link className="underline" href="/projects/?new=1">Add project</Link></Notice> : null}
+          <p className="text-sm text-muted">Choose General memories for notes that apply across projects.</p>
           {groups.length > 1 ? <div className="flex flex-wrap items-center gap-3">
             <label htmlFor="bulk-bank" className="font-semibold">Set destination for all folders</label>
             <Select id="bulk-bank" className="w-full sm:w-56" value="" onChange={(event) => {
               const target = event.target.value;
               setGroups((items) => items.map((item) => ({ ...item, target: target === "skip-all" ? "" : target })));
-            }}><option value="" disabled>Choose destination</option><option value="skip-all">Skip all</option>{source === "claude" ? <option value={GLOBAL}>Global preferences</option> : null}{eligible.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</Select>
+            }}><option value="" disabled>Choose destination</option><option value="skip-all">Skip all</option>{destinations}</Select>
           </div> : null}
           <ul className="divide-y divide-rule rounded-xl border border-rule bg-raised">
             {groups.map((group) => <li key={group.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_220px] sm:items-center">
               <div className="min-w-0"><p className="break-words font-bold">{group.label}</p><p className="text-xs text-muted">{group.notes.length} notes · {group.notes.filter(({ blocked }) => blocked).length} skipped</p></div>
-              <Select value={group.target} aria-label={`Destination for ${group.label}`} onChange={(event) => update(group.id, (item) => ({ ...item, target: event.target.value }))}>{options}</Select>
+              <Select value={group.target} aria-label={`Destination for ${group.label}`} onChange={(event) => update(group.id, (item) => ({ ...item, target: event.target.value }))}><option value="">Skip</option>{destinations}</Select>
             </li>)}
           </ul>
           <div className="flex justify-between gap-2"><Button variant="ghost" onClick={() => setStep("files")}><ArrowLeft size={15} aria-hidden /> Back</Button><Button variant="primary" disabled={!assigned.length} onClick={() => setStep("review")}>Review notes <ArrowRight size={15} aria-hidden /></Button></div>
@@ -246,7 +247,7 @@ export default function MemoryImportPage() {
 
       {step === "review" ? <>
         {usesHindsight ? <Notice tone={canImport ? "info" : "signal"}>
-          {provider?.configured && !memoryDown ? <>Hindsight sends selected project notes to <strong>{provider.provider}{provider.model ? ` · ${provider.model}` : ""}</strong> for fact extraction. Review private or sensitive content before importing.</> : <>Hindsight and an inference provider must be ready to import project notes. <Link href="/memory/" className="underline">Check Memory settings</Link>.</>}
+          {provider?.configured && !memoryDown ? <>Hindsight sends selected notes to <strong>{provider.provider}{provider.model ? ` · ${provider.model}` : ""}</strong> for fact extraction. Review private or sensitive content before importing.</> : <>Hindsight and an inference provider must be ready to import memories. <Link href="/memory/" className="underline">Check Memory settings</Link>.</>}
         </Notice> : null}
         {jobs.some(({ group }) => group.target === GLOBAL) ? <Notice>Global preferences are added to the personal instruction files read by both agents.</Notice> : null}
         {assigned.map((group) => <NoteGroup key={group.id} group={group} destination={targetName(group.target)} change={(notes) => update(group.id, (item) => ({ ...item, notes }))} />)}
@@ -267,7 +268,7 @@ export default function MemoryImportPage() {
             </li>)}
           </ul>
           {busy ? null : <div className="flex flex-wrap gap-2">
-            <Link href="/memory/" className="inline-flex min-h-10 items-center rounded-[var(--radius-control)] bg-accent px-4 font-bold text-accent-ink">Open Memory</Link>
+            <Link href={results.some((result) => result.target === GENERAL && result.imported.length) ? `/memory/?bank=${encodeURIComponent(GENERAL_MEMORY_BANK)}` : "/memory/"} className="inline-flex min-h-10 items-center rounded-[var(--radius-control)] bg-accent px-4 font-bold text-accent-ink">Open Memory</Link>
             {count ? <Button onClick={() => setStep("review")}>Review remaining notes</Button> : null}
             <Button variant="ghost" onClick={() => setStep("files")}>Import more</Button>
           </div>}

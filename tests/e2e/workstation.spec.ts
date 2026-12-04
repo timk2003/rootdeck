@@ -97,3 +97,68 @@ test("creates a project and imports reviewed Obsidian notes", async ({ page }, t
   await expect(page.getByText("1 accepted · 0 skipped · 0 remaining")).toBeVisible();
   await expect(page.getByText("1 queued for extraction · 0 skipped")).toBeVisible();
 });
+
+test("uses high-contrast accent icons and dismisses notifications", async ({ page }) => {
+  await signIn(page);
+  await page.getByText("Active sessions", { exact: true }).waitFor();
+  await expect(page.getByText("Live connection", { exact: true })).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  const active = page.getByRole("link", { name: /Active sessions/ }).locator(".rd-icon-tile");
+  const contrast = await active.evaluate((element) => {
+    const luminance = (color: string) => {
+      const channels = color.match(/\d+/g)!.slice(0, 3).map((value) => Number(value) / 255);
+      const [red, green, blue] = channels.map((value) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+      return .2126 * red! + .7152 * green! + .0722 * blue!;
+    };
+    const foreground = luminance(getComputedStyle(element.querySelector("svg")!).color);
+    const background = luminance(getComputedStyle(element).backgroundColor);
+    return (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
+  });
+  expect(contrast).toBeGreaterThan(4.5);
+
+  const notifications = page.getByRole("button", { name: /^Notifications/ });
+  await notifications.click();
+  const dialog = page.getByRole("dialog", { name: "Notifications" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await expect(dialog).toBeHidden();
+  await notifications.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("groups settings and keeps the GitHub deep link working", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/settings/#github");
+  const navigation = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(navigation.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "GitHub", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dashboard password" })).toHaveCount(0);
+  await navigation.getByRole("link", { name: "Access & security" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard password" })).toBeVisible();
+  await navigation.getByRole("link", { name: "Workstation" }).click();
+  await expect(page.getByRole("heading", { name: "Metrics collection" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "GitHub", exact: true })).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Dashboard password" })).toBeVisible();
+});
+
+test("imports every selected folder into General memories without a project", async ({ page }, testInfo) => {
+  await signIn(page);
+  const vault = testInfo.outputPath("Shared Vault");
+  for (const folder of ["Research", "References"]) {
+    await mkdir(path.join(vault, folder), { recursive: true });
+    await writeFile(path.join(vault, folder, "Notes.md"), `# ${folder}`);
+  }
+  await page.goto("/memory/import/");
+  await page.getByRole("radio", { name: /^Obsidian vault/ }).check();
+  await page.locator("input[webkitdirectory]").setInputFiles(vault);
+  await page.getByLabel("Set destination for all folders").selectOption({ label: "General memories" });
+  await expect(page.getByRole("combobox", { name: "Destination for Shared Vault/Research" })).toHaveValue("general");
+  await expect(page.getByRole("combobox", { name: "Destination for Shared Vault/References" })).toHaveValue("general");
+  await page.getByRole("button", { name: "Review notes" }).click();
+  await page.getByRole("button", { name: "Import 2 notes" }).click();
+  await expect(page.getByText("2 accepted · 0 skipped · 0 remaining")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Memory" })).toHaveAttribute("href", "/memory/?bank=rootdeck%3A%3Ageneral");
+});

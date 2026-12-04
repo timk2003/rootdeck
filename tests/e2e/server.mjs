@@ -38,8 +38,13 @@ const hindsight = createServer(async (request, response) => {
   for await (const chunk of request) body += chunk;
   const { items, async: queued } = JSON.parse(body);
   const note = items?.[0];
-  const accepted = queued && note?.metadata?.source === "Test Vault/Work/Überblick.md" &&
-    note.content === "# Overview\n\nKeep the review notes here." &&
+  const bank = decodeURIComponent(request.url.split("/")[4]);
+  const general = bank === "rootdeck::general";
+  const expected = general
+    ? { "Shared Vault/Research/Notes.md": "# Research", "Shared Vault/References/Notes.md": "# References" }
+    : { "Test Vault/Work/Überblick.md": "# Overview\n\nKeep the review notes here." };
+  const accepted = queued && note?.metadata?.source in expected &&
+    note.content === expected[note.metadata.source] &&
     /^browser-import:obsidian:[a-f0-9]{64}$/.test(note.document_id);
   response.writeHead(accepted ? 200 : 400, { "content-type": "application/json" }).end(JSON.stringify({ queued: accepted }));
 });

@@ -37,7 +37,7 @@ function SummaryCard({ icon: Icon, href, label, value, detail, highlight }: { ic
   return (
     <Link href={href} className={cx("rd-panel group block p-3.5 transition-colors hover:border-ok/55 sm:p-4.5", highlight && "rd-summary-primary")}>
       <div className="flex items-start justify-between gap-2">
-        <span className={cx("grid size-8 shrink-0 place-items-center rounded-lg text-ink", highlight ? "bg-accent text-accent-ink" : "bg-paper")}><Icon size={17} strokeWidth={1.8} aria-hidden /></span>
+        <span className={cx("rd-icon-tile size-8", highlight && "rd-icon-tile-strong")}><Icon size={17} strokeWidth={1.8} aria-hidden /></span>
         <ArrowUpRight size={15} className="mt-1 shrink-0 text-faint group-hover:text-ink" aria-hidden />
       </div>
       <p className="mt-2 text-sm leading-tight font-semibold">{label}</p>

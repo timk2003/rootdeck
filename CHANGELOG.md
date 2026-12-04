@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Added General memories as a Hindsight destination for cross-project notes. Assign folders individually or choose it for the entire import.
+- Reorganized Settings into Agents, Integrations, Workstation, Access & security, and Updates.
+- Matched the dashboard palette to the Rootdeck logo, improved dark-mode icon contrast, removed the live-connection badge and added visible dialog dismissal.
+
 ## 0.2.0
 
 - Redesigned the dashboard around workstation telemetry, session attention, system diagnostics, provider limits and token charts.

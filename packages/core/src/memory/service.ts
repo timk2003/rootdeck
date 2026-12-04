@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { looksSecret, NOTE_SOURCE_LABEL, parseClaudeMemory, type ClaudeMemoryFile, type ComponentStatus, type Config, type DocumentImportResult, type NoteSource, type Project } from "@rootdeck/shared";
+import { GENERAL_MEMORY_BANK, looksSecret, NOTE_SOURCE_LABEL, parseClaudeMemory, type ClaudeMemoryFile, type ComponentStatus, type Config, type DocumentImportResult, type NoteSource, type Project } from "@rootdeck/shared";
 import type { Journal } from "../activity.ts";
 import { run } from "../exec.ts";
 import { readJson, writeFileAtomic } from "../fsutil.ts";
@@ -265,7 +265,7 @@ export class MemoryService {
    * Each file becomes one Hindsight document with a stable id derived from its
    * source folder and name, so importing the same file again replaces it.
    */
-  async importClaudeMemories(project: Project, source: string, docs: ImportedDocument[], actor: string): Promise<DocumentImportResult> {
+  async importClaudeMemories(project: Project | null, source: string, docs: ImportedDocument[], actor: string): Promise<DocumentImportResult> {
     return this.queueDocuments(project, "Claude Code", docs, actor, (doc) => {
       const parsed = parseClaudeMemory(doc.name, doc.content);
       return {
@@ -277,7 +277,7 @@ export class MemoryService {
     });
   }
 
-  async importDocuments(project: Project, format: NoteSource, source: string, docs: ImportedDocument[], actor: string): Promise<DocumentImportResult> {
+  async importDocuments(project: Project | null, format: NoteSource, source: string, docs: ImportedDocument[], actor: string): Promise<DocumentImportResult> {
     const label = NOTE_SOURCE_LABEL[format];
     return this.queueDocuments(project, label, docs, actor, (doc) => {
       const origin = `${source}/${doc.name}`;
@@ -292,7 +292,7 @@ export class MemoryService {
   }
 
   private async queueDocuments(
-    project: Project, label: string, docs: ImportedDocument[], actor: string,
+    project: Project | null, label: string, docs: ImportedDocument[], actor: string,
     prepare: (doc: ImportedDocument) => { content: string; context: string; id: string; metadata: Record<string, string> },
   ): Promise<DocumentImportResult> {
     const result: DocumentImportResult = { imported: [], skipped: [] };
@@ -302,7 +302,7 @@ export class MemoryService {
       else if (looksSecret(doc.content)) result.skipped.push({ name: doc.name, reason: "contains a likely secret" });
       else {
         try {
-          await this.client.retain(project.memoryBank, content, context.slice(0, 500), id, metadata);
+          await this.client.retain(project?.memoryBank ?? GENERAL_MEMORY_BANK, content, context.slice(0, 500), id, metadata);
           result.imported.push(doc.name);
         } catch {
           result.error = `Hindsight could not accept ${doc.name}. Check the memory service and retry the remaining notes.`;
@@ -310,7 +310,7 @@ export class MemoryService {
         }
       }
     }
-    this.opts.journal.record("memory", `Queued ${result.imported.length} ${label} notes in ${project.name}`, {
+    this.opts.journal.record("memory", `Queued ${result.imported.length} ${label} notes in ${project?.name ?? "General memories"}`, {
       actor, severity: result.error ? "warning" : "info", detail: result.skipped.length ? `${result.skipped.length} skipped` : undefined,
     });
     return result;

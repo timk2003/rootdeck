@@ -528,12 +528,13 @@ export function buildApi(ws: Workstation, hub: Hub) {
   });
   api.post("/memory/import-claude", async (c) => {
     const input = await body(c, z.object({
-      target: z.union([z.object({ kind: z.literal("project"), projectId: z.string().uuid() }), z.object({ kind: z.literal("global") })]),
+      target: z.union([z.object({ kind: z.literal("project"), projectId: z.string().uuid() }), z.object({ kind: z.literal("global") }), z.object({ kind: z.literal("general") })]),
       /** Claude Code's encoded folder name, e.g. "-Volumes-SSD-Work-app". */
       source: z.string().min(1).max(200).regex(/^[\w.\- ]+$/),
       documents: z.array(z.object({ name: z.string().min(1).max(200).regex(/^[\w.\- ]+\.md$/i), content: z.string().max(200_000) })).min(1).max(100),
     }));
     if (input.target.kind === "global") return c.json(await ws.memory.importGlobalPreferences(input.documents, c.get("actor")));
+    if (input.target.kind === "general") return c.json(await ws.memory.importClaudeMemories(null, input.source, input.documents, c.get("actor")));
     const project = ws.projects.get(input.target.projectId);
     if (!project) throw new HttpError(404, "not_found", "Unknown project");
     if (project.memoryOptOut) throw new HttpError(409, "opted_out", `Memory is disabled for ${project.name}`);
@@ -541,7 +542,7 @@ export function buildApi(ws: Workstation, hub: Hub) {
   });
   api.post("/memory/import-documents", async (c) => {
     const input = await body(c, z.object({
-      projectId: z.uuid(),
+      projectId: z.uuid().nullable(),
       format: z.enum(NOTE_SOURCES),
       source: z.string().refine(isNoteSourceName, "Invalid source name"),
       documents: z.array(z.object({
@@ -549,6 +550,7 @@ export function buildApi(ws: Workstation, hub: Hub) {
         content: z.string().max(MAX_NOTE_BYTES).refine((text) => Buffer.byteLength(text) <= MAX_NOTE_BYTES, "Note exceeds the byte limit"),
       })).min(1).max(MAX_IMPORT_BATCH_FILES),
     }).refine((value) => value.documents.every(({ name }) => isNotePath(value.format, name)), "Invalid note path or file type"));
+    if (input.projectId === null) return c.json(await ws.memory.importDocuments(null, input.format, input.source, input.documents, c.get("actor")));
     const project = ws.projects.get(input.projectId);
     if (!project) throw new HttpError(404, "not_found", "Unknown project");
     if (project.memoryOptOut) throw new HttpError(409, "opted_out", "Memory is disabled for this project");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { X } from "lucide-react";
 import { ago } from "@/lib/api";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -228,19 +229,25 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
     <dialog
       ref={ref}
       aria-labelledby={headingId}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
-      className="m-auto max-h-[calc(100dvh-24px)] w-[min(580px,calc(100vw-24px))] rounded-[var(--radius-panel)] border border-rule-strong bg-surface p-0 text-ink shadow-2xl backdrop:bg-[#0e1912]/55"
+      className="m-auto max-h-[calc(100dvh-24px)] w-[min(580px,calc(100vw-24px))] rounded-[var(--radius-panel)] border border-rule-strong bg-surface p-0 text-ink shadow-2xl backdrop:bg-[#0b171f]/65"
     >
       {open ? (
         <div>
-          <div className="border-b border-rule px-5 py-3.5">
-            <h2 id={headingId} className="text-[21px] font-bold tracking-tight">{title}</h2>
+          <div className="flex items-center justify-between gap-3 border-b border-rule px-5 py-3">
+            <h2 id={headingId} className="min-w-0 wrap-anywhere text-[21px] font-bold tracking-tight">{title}</h2>
+            <button type="button" aria-label="Close dialog" onClick={onClose} className="rd-icon-button">
+              <X size={17} aria-hidden />
+            </button>
           </div>
           <div className="space-y-4 px-5 py-4">{children}</div>
-          {footer ? <div className="flex justify-end gap-2 border-t border-rule px-5 py-3">{footer}</div> : null}
+          {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-rule px-5 py-3">{footer}</div> : null}
         </div>
       ) : null}
     </dialog>

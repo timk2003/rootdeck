@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Activity, Archive, ArrowUpRight, Bell, Brain, ChevronRight, Cpu, FolderGit2, Gauge, LayoutGrid, LogOut, Menu, Moon, Search, Server, Settings, Sun, TerminalSquare, X } from "lucide-react";
 import { get, onAuthLost, onElevationRequired, post, setCsrf } from "@/lib/api";
-import { closeEvents, useApi, useEvent, useLive } from "@/lib/hooks";
+import { closeEvents, useApi, useEvent } from "@/lib/hooks";
 import { Button, cx, Dialog, ErrorNote, Field, Input, Code } from "./ui";
 
 const NAV = [
@@ -93,7 +93,7 @@ function Login({ setupRequired, onDone }: { setupRequired: boolean; onDone: () =
 function Wordmark() {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[#e9f4e8]">
+      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[#e2f5ef]">
         {/* The daemon serves this local brand asset in the static export. */}
         <img src="/logo.png" width={26} height={26} alt="" />
       </span>
@@ -245,7 +245,6 @@ export function Shell({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
   const pathname = usePathname();
-  const live = useLive();
   const theme = useTheme();
   const pending = useRef<Promise<boolean> | null>(null);
 
@@ -341,16 +340,16 @@ export function Shell({ children }: { children: ReactNode }) {
         <Link href="/" className="mb-9 block px-1" aria-label="Rootdeck overview"><Wordmark /></Link>
         <nav className="flex-1 space-y-6 overflow-y-auto" aria-label="Main">
           <div>
-            <p className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-[.13em] text-[#aebcaf] uppercase">Workspace</p>
+            <p className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-[.13em] text-[#a9bec9] uppercase">Workspace</p>
             {navList(NAV.slice(0, 5))}
           </div>
           <div>
-            <p className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-[.13em] text-[#aebcaf] uppercase">Operations</p>
+            <p className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-[.13em] text-[#a9bec9] uppercase">Operations</p>
             {navList(NAV.slice(5))}
           </div>
         </nav>
-        <div className="mt-4 border-t border-[#3b493e] pt-3">
-          <button onClick={() => void logout()} className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-[#becbbf] hover:bg-[#2a392e] hover:text-white">
+        <div className="mt-4 border-t border-[#354953] pt-3">
+          <button onClick={() => void logout()} className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-[#bdcdd5] hover:bg-[#263943] hover:text-white">
             <LogOut size={16} aria-hidden /> Sign out
           </button>
         </div>
@@ -366,10 +365,6 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="font-bold">{currentPage}</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="mr-2 hidden items-center gap-2 rounded-full bg-surface px-3 py-1.5 text-[12px] font-semibold text-muted lg:flex" title={live ? "Receiving live updates" : "Live updates disconnected. Pages still refresh periodically."}>
-                <span className={cx("lamp", live ? "bg-ok" : "bg-signal")} aria-hidden />
-                {live ? "Live connection" : "Reconnecting…"}
-              </span>
               <button onClick={() => setSearch(true)} className="rd-icon-button rd-search-button" aria-label="Search navigation" aria-keyshortcuts="Meta+K Control+K">
                 <Search size={16} aria-hidden /> <span className="hidden md:inline">Search</span>
                 <kbd className="hidden rounded border border-rule bg-raised px-1.5 py-0.5 font-mono text-[10px] lg:inline">⌘ K</kbd>

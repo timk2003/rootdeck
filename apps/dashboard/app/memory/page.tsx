@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import type { ComponentStatus, Project } from "@rootdeck/shared";
+import { GENERAL_MEMORY_BANK, type ComponentStatus, type Project } from "@rootdeck/shared";
 import { Button, ComponentBadge, Dialog, Empty, ErrorNote, Field, Input, KV, Notice, PageHeader, Panel, Select, Textarea, useAction } from "@/components/ui";
 import { ago, del, patch, post, put } from "@/lib/api";
-import { useApi } from "@/lib/hooks";
+import { useApi, useQueryParam } from "@/lib/hooks";
 
 import { ProviderIcon } from "@/components/provider-icon";
 import { WizardForm } from "@/components/wizard";
@@ -177,7 +177,8 @@ export default function MemoryPage() {
   const projects = useApi<{ projects: Project[] }>("/projects");
   const preferences = useApi<{ text: string }>("/memory/preferences");
   const [bank, setBank] = useState("");
-  const active = bank || banks.data?.banks[0]?.bank_id || projects.data?.projects.find((project) => !project.memoryOptOut)?.memoryBank || "";
+  const initialBank = useQueryParam("bank");
+  const active = bank || (initialBank === GENERAL_MEMORY_BANK ? initialBank : "") || banks.data?.banks[0]?.bank_id || projects.data?.projects.find((project) => !project.memoryOptOut)?.memoryBank || "";
   const sync = useAction(async (install: boolean) => {
     const result = await post<{ defenseErrors?: string[] }>(install ? "/memory/install-hooks" : "/memory/sync");
     await memory.reload();
@@ -211,10 +212,11 @@ export default function MemoryPage() {
       </div>
       {ready ? (
         <div className="space-y-3">
-          <Field label="Project bank">
+          <Field label="Memory bank">
             <Select value={active} onChange={(event) => setBank(event.target.value)}>
               {!active ? <option value="">Select a bank</option> : null}
-              {banks.data?.banks.map((item) => <option key={item.bank_id} value={item.bank_id}>{item.project?.name ?? item.name ?? item.bank_id} · {item.fact_count} facts {item.project ? `· ${ago(item.project.createdAt)}` : ""}</option>)}
+              {initialBank === GENERAL_MEMORY_BANK && !banks.data?.banks.some((item) => item.bank_id === GENERAL_MEMORY_BANK) ? <option value={GENERAL_MEMORY_BANK}>General memories</option> : null}
+              {banks.data?.banks.map((item) => <option key={item.bank_id} value={item.bank_id}>{item.bank_id === GENERAL_MEMORY_BANK ? "General memories" : item.project?.name ?? item.name ?? item.bank_id} · {item.fact_count} facts {item.project ? `· ${ago(item.project.createdAt)}` : ""}</option>)}
               {projects.data?.projects.filter((project) => !project.memoryOptOut && !banks.data?.banks.some((item) => item.bank_id === project.memoryBank)).map((project) => <option key={project.id} value={project.memoryBank}>{project.name}</option>)}
             </Select>
           </Field>

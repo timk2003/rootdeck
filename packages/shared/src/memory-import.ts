@@ -1,3 +1,5 @@
+export const GENERAL_MEMORY_BANK = "rootdeck::general";
+
 export const NOTE_SOURCES = ["obsidian", "notion", "documents"] as const;
 export type NoteSource = (typeof NOTE_SOURCES)[number];
 
