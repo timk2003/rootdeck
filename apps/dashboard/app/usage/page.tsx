@@ -7,6 +7,9 @@ import { post, tokens, until, usd } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { LimitMeters, useLimitRefresh } from "@/components/limits";
 
+import { ProviderIcon } from "@/components/provider-icon";
+import { UsageChart } from "@/components/usage-chart";
+
 interface Usage {
   summaries: Record<"claude-code" | "codex", AgentUsageSummary>;
   days: UsageDay[];
@@ -22,7 +25,7 @@ export default function UsagePage() {
       <ErrorNote error={usage.error ?? rescan.error} />
       <div className="grid gap-4 lg:grid-cols-2">
         {Object.entries(usage.data?.summaries ?? {}).map(([id, agent]) => (
-          <Panel key={id} title={AGENT_LABEL[id]} aside={agent.plan.value ?? "Plan unavailable"}>
+          <Panel key={id} title={<span className="flex items-center gap-2.5"><ProviderIcon id={id} size={32} />{AGENT_LABEL[id]}</span>} aside={agent.plan.value ?? "Plan unavailable"}>
             <div className="space-y-4">
               <LimitMeters windows={agent.rateLimits} note={agent.rateLimitsNote} error={limits.errors[id as "claude-code" | "codex"]} />
               <KV items={[
@@ -36,6 +39,7 @@ export default function UsagePage() {
           </Panel>
         ))}
       </div>
+      {usage.data?.days.length ? <UsageChart days={usage.data.days} /> : null}
       {usage.data?.days.length ? (
         <Panel title="Daily model usage" pad={false}>
           <div className="overflow-x-auto">
@@ -45,7 +49,7 @@ export default function UsagePage() {
                 {[...usage.data.days].reverse().map((day) => (
                   <tr key={`${day.date}-${day.agent}-${day.model}`}>
                     <td className="px-4 py-2 font-mono">{day.date}</td>
-                    <td className="px-4 py-2">{AGENT_LABEL[day.agent]} · {day.model}</td>
+                    <td className="px-4 py-2"><span className="flex items-center gap-2"><ProviderIcon id={day.agent} size={24} />{AGENT_LABEL[day.agent] ?? day.agent} · {day.model}</span></td>
                     <td className="px-4 py-2 font-mono">{tokens(day.tokens.input)}</td>
                     <td className="px-4 py-2 font-mono">{tokens(day.tokens.output)}</td>
                     <td className="px-4 py-2 font-mono">{usd(day.estimatedCostUsd)}</td>

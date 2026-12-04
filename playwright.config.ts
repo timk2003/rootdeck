@@ -9,7 +9,7 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   use: { baseURL, trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    { name: "desktop", use: { ...devices["Desktop Chrome"], channel: "chromium" } },
     { name: "iphone", use: { ...devices["iPhone 15"], defaultBrowserType: "webkit" } },
   ],
   webServer: {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ago } from "@/lib/api";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -11,12 +11,13 @@ export function Button({ variant = "secondary", size = "md", busy, className, ch
   return (
     <button
       {...p}
+      type={p.type ?? "button"}
       disabled={p.disabled || busy}
       className={cx(
         "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-9 px-3.5 text-sm",
-        variant === "primary" && "bg-ink text-paper hover:bg-ink/85",
-        variant === "secondary" && "border border-rule-strong bg-raised text-ink hover:bg-paper",
+        size === "sm" ? "min-h-8 px-3 text-[13px]" : "min-h-10 px-4 text-sm",
+        variant === "primary" && "bg-accent text-accent-ink hover:bg-accent/80",
+        variant === "secondary" && "border border-rule-strong bg-surface text-ink hover:bg-paper",
         variant === "ghost" && "text-muted hover:bg-rule/50 hover:text-ink",
         variant === "danger" && "border border-fail/40 bg-raised text-fail hover:bg-fail-soft",
         className,
@@ -29,10 +30,10 @@ export function Button({ variant = "secondary", size = "md", busy, className, ch
 }
 
 const fieldCls = "w-full rounded-[var(--radius-control)] border border-rule-strong bg-raised px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-info focus:outline-none";
-export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(fieldCls, "h-9", p.className)} />;
+export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(fieldCls, "h-10", p.className)} />;
 export const Textarea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(fieldCls, "min-h-28", p.className)} />;
 export const Select = ({ children, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => (
-  <select {...p} className={cx(fieldCls, "h-9 py-0", p.className)}>
+  <select {...p} className={cx(fieldCls, "h-10 py-0", p.className)}>
     {children}
   </select>
 );
@@ -66,10 +67,10 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 // ---------- layout ----------
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-rule pb-4">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">{title}</h1>
-        {description ? <p className="mt-1 max-w-[70ch] text-muted">{description}</p> : null}
+        <h1 className="text-[34px] leading-[1.05] font-bold tracking-[-0.05em] wrap-anywhere md:text-[46px]">{title}</h1>
+        {description ? <p className="mt-2 max-w-[68ch] wrap-anywhere text-muted">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </header>
@@ -78,14 +79,14 @@ export function PageHeader({ title, description, actions }: { title: string; des
 
 export function Panel({ title, aside, children, className, pad = true }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
   return (
-    <section className={cx("rounded-[var(--radius-panel)] border border-rule bg-surface", className)}>
+    <section className={cx("rd-panel", className)}>
       {title || aside ? (
-        <div className="flex items-center justify-between gap-3 border-b border-rule px-4 py-2.5">
-          <h2 className="text-[13.5px] font-semibold">{title}</h2>
+        <div className="flex items-center justify-between gap-3 border-b border-rule px-5 py-3.5">
+          <h2 className="min-w-0 text-[16px] font-bold tracking-[-0.02em]">{title}</h2>
           {aside ? <div className="flex items-center gap-2 text-[13px] text-muted">{aside}</div> : null}
         </div>
       ) : null}
-      <div className={pad ? "p-4" : ""}>{children}</div>
+      <div className={pad ? "p-5" : ""}>{children}</div>
     </section>
   );
 }
@@ -105,7 +106,7 @@ export function KV({ items }: { items: [ReactNode, ReactNode][] }) {
 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-[var(--radius-panel)] border border-dashed border-rule-strong px-5 py-6">
+    <div className="flex flex-col items-start gap-2 rounded-[var(--radius-panel)] border border-dashed border-rule-strong bg-raised px-5 py-6">
       <p className="font-medium">{title}</p>
       {children ? <div className="max-w-[65ch] text-muted">{children}</div> : null}
       {action}
@@ -182,7 +183,7 @@ export function Provenance({ source, observedAt, stale, note }: { source: Source
 
 export function Meter({ value, label, sub, thresholds = [80, 95], estimated, height = 8 }: { value: number | null; label?: ReactNode; sub?: ReactNode; thresholds?: number[]; estimated?: boolean; height?: number }) {
   const v = value === null ? null : Math.min(100, Math.max(0, value));
-  const tone = v === null ? "bg-rule-strong" : v >= (thresholds[1] ?? 95) ? "bg-fail" : v >= (thresholds[0] ?? 80) ? "bg-signal" : "bg-ink/70";
+  const tone = v === null ? "bg-rule-strong" : v >= (thresholds[1] ?? 95) ? "bg-fail" : v >= (thresholds[0] ?? 80) ? "bg-signal" : "bg-ok rd-chart-hatch";
   return (
     <div className="space-y-1">
       {label ? (
@@ -216,6 +217,7 @@ export function Sparkline({ values, max, height = 36, className }: { values: (nu
 // ---------- dialog ----------
 export function Dialog({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const headingId = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -225,17 +227,17 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      aria-labelledby={headingId}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
-      className="m-auto w-[min(560px,calc(100vw-24px))] rounded-[var(--radius-panel)] border border-rule-strong bg-surface p-0 text-ink backdrop:bg-ink/40"
+      className="m-auto max-h-[calc(100dvh-24px)] w-[min(580px,calc(100vw-24px))] rounded-[var(--radius-panel)] border border-rule-strong bg-surface p-0 text-ink shadow-2xl backdrop:bg-[#0e1912]/55"
     >
       {open ? (
         <div>
           <div className="border-b border-rule px-5 py-3.5">
-            <h2 className="text-base font-semibold">{title}</h2>
+            <h2 id={headingId} className="text-[21px] font-bold tracking-tight">{title}</h2>
           </div>
           <div className="space-y-4 px-5 py-4">{children}</div>
           {footer ? <div className="flex justify-end gap-2 border-t border-rule px-5 py-3">{footer}</div> : null}

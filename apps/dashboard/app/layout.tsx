@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   title: "Rootdeck",
   description: "Your server. Your agents. Your workspace.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.svg", apple: "/icon-180.png" },
+  icons: { icon: "/logo.png", apple: "/icon-180.png" },
   robots: { index: false, follow: false },
 };
 
@@ -16,8 +16,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#eef1f4" },
-    { media: "(prefers-color-scheme: dark)", color: "#121a22" },
+    { media: "(prefers-color-scheme: light)", color: "#f1f3ee" },
+    { media: "(prefers-color-scheme: dark)", color: "#141b17" },
   ],
 };
 

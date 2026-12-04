@@ -6,7 +6,7 @@ async function signIn(page: Page) {
   await page.goto("/");
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
 }
 
 test("all dashboard routes render with authenticated backend data", async ({ page }) => {
@@ -27,7 +27,8 @@ test("starts and reattaches to a live terminal after losing connectivity", async
   test.setTimeout(60_000);
   await signIn(page);
   await page.goto("/sessions/?new=1");
-  await page.getByRole("combobox", { name: "Agent", exact: true }).selectOption("shell");
+  await page.getByRole("radio", { name: /^Terminal/ }).check();
+  await page.getByRole("button", { name: "Continue" }).click();
   const name = `Browser session ${testInfo.project.name}`;
   await page.getByLabel("Name", { exact: true }).fill(name);
   const created = page.waitForResponse((response) =>

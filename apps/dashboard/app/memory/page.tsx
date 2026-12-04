@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { ComponentStatus, Project } from "@rootdeck/shared";
-import { Button, Code, ComponentBadge, Empty, ErrorNote, Field, Input, KV, Notice, PageHeader, Panel, Select, Textarea, useAction } from "@/components/ui";
+import { Button, ComponentBadge, Dialog, Empty, ErrorNote, Field, Input, KV, Notice, PageHeader, Panel, Select, Textarea, useAction } from "@/components/ui";
 import { ago, del, patch, post, put } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
+
+import { ProviderIcon } from "@/components/provider-icon";
+import { WizardForm } from "@/components/wizard";
 
 interface Provider {
   id: string;
@@ -23,38 +26,54 @@ interface MemoryFact { id: string; text: string; context?: string; document_id?:
 interface Bank { bank_id: string; name: string | null; fact_count: number; project: Project | null }
 interface Operation { id: string; status: string; operation_type?: string; error_message?: string }
 
-function ProviderForm({ status, reload }: { status: MemoryStatus; reload: () => Promise<void> }) {
+function ProviderPanel({ status, reload }: { status: MemoryStatus; reload: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const current = status.provider;
+  const label = status.providers.find(({ id }) => id === current.provider)?.label ?? current.provider;
+  return (
+    <Panel title="Inference provider" aside={<Button size="sm" onClick={() => { setOpen(true); setSaved(false); }}>{label ? "Configure" : "Choose provider"}</Button>}>
+      <div className="flex items-center gap-3">
+        <ProviderIcon id={current.provider ?? "hindsight"} size={40} />
+        <div><p className="font-bold">{label ?? "No provider configured"}</p><p className="text-[13px] text-muted">{current.model ?? "Choose the model that processes project memory."}</p></div>
+      </div>
+      {saved ? <div className="mt-3"><Notice tone="ok">Memory provider saved.</Notice></div> : null}
+      <Dialog open={open} onClose={() => setOpen(false)} title="Configure memory provider">
+        {open ? <ProviderSetup status={status} onClose={() => setOpen(false)} onSaved={async () => { setOpen(false); setSaved(true); await reload(); }} /> : null}
+      </Dialog>
+    </Panel>
+  );
+}
+
+function ProviderSetup({ status, onClose, onSaved }: { status: MemoryStatus; onClose: () => void; onSaved: () => Promise<void> }) {
   const [id, setId] = useState(status.provider.provider ?? status.providers[0]?.id ?? "");
   const provider = status.providers.find((option) => option.id === id);
-  const sameProvider = id === status.provider.provider;
-  const save = useAction(async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const element = event.currentTarget;
-    const form = new FormData(element);
+  const same = id === status.provider.provider;
+  const save = useAction(async (form: FormData) => {
     const text = (name: string) => String(form.get(name) ?? "").trim() || null;
     await put("/memory/provider", { provider: id, model: text("model"), baseUrl: text("base"), apiKey: text("key") });
-    const key = element.elements.namedItem("key");
-    if (key instanceof HTMLInputElement) key.value = "";
-    await reload();
-    return "Memory provider saved.";
+    await onSaved();
   });
   return (
-    <form className="space-y-3" onSubmit={(event) => void save.run(event)}>
-      <Field label="Provider"><Select value={id} onChange={(event) => setId(event.target.value)}>{status.providers.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</Select></Field>
-      <div key={id} className="space-y-3">
-        <Field
-          label="Model"
-          hint={id === "openrouter" ? <>Any model id from <a href="https://openrouter.ai/models" target="_blank" rel="noreferrer" className="underline underline-offset-2">openrouter.ai/models</a>, such as <Code>openai/gpt-oss-120b</Code>. Create the API key under <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer" className="underline underline-offset-2">Settings → Keys</a>.</> : undefined}
-        >
-          <Input name="model" defaultValue={sameProvider ? status.provider.model ?? "" : ""} placeholder={provider?.defaultModel ?? undefined} maxLength={100} />
+    <WizardForm onClose={onClose} onSubmit={save.run} submitLabel="Save and start Hindsight" busy={save.busy} nextBlocked={!provider} feedback={<ErrorNote error={save.error} />} steps={[
+      { label: "Choose a provider", content: (
+        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Inference provider">
+          {status.providers.map((option) => <label key={option.id} className="rd-option">
+            <ProviderIcon id={option.id} size={29} />
+            <span className="min-w-0 flex-1 text-[13px] font-bold">{option.label}</span>
+            <input type="radio" name="provider" checked={id === option.id} onChange={() => { setId(option.id); save.setError(null); }} />
+          </label>)}
+        </div>
+      ) },
+      { label: "Model and access", content: <div key={id} className="space-y-3">
+        <div className="flex items-center gap-2 font-bold"><ProviderIcon id={id} size={30} />{provider?.label}</div>
+        <Field label="Model" hint={id === "openrouter" ? <>Use a model ID from <a href="https://openrouter.ai/models" target="_blank" rel="noreferrer" className="underline underline-offset-2">OpenRouter</a>. Create the API key under <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer" className="underline underline-offset-2">Settings → Keys</a>.</> : undefined}>
+          <Input name="model" defaultValue={same ? status.provider.model ?? "" : ""} placeholder={provider?.defaultModel ?? undefined} maxLength={100} />
         </Field>
-        {provider?.needsBaseUrl ? <Field label="Base URL" hint="Use an address reachable from the Hindsight container."><Input name="base" type="url" required defaultValue={sameProvider ? status.provider.baseUrl ?? "" : ""} /></Field> : null}
-        {provider?.needsKey || provider?.needsBaseUrl ? <Field label="API key" hint={sameProvider && status.provider.hasKey ? "A key is saved. Leave empty to keep it." : undefined}><Input name="key" type="password" autoComplete="new-password" maxLength={500} required={provider?.needsKey && !(sameProvider && status.provider.hasKey)} /></Field> : null}
-      </div>
-      <ErrorNote error={save.error} />
-      {save.result ? <Notice tone="ok">{save.result}</Notice> : null}
-      <Button busy={save.busy} type="submit">Save and start Hindsight</Button>
-    </form>
+        {provider?.needsBaseUrl ? <Field label="Base URL" hint="Use an address reachable from the Hindsight container."><Input name="base" type="url" required defaultValue={same ? status.provider.baseUrl ?? "" : ""} /></Field> : null}
+        {provider?.needsKey || provider?.needsBaseUrl ? <Field label="API key" hint={same && status.provider.hasKey ? "A key is saved. Leave empty to keep it." : undefined}><Input name="key" type="password" autoComplete="new-password" maxLength={500} required={provider?.needsKey && !(same && status.provider.hasKey)} /></Field> : null}
+      </div> },
+    ]} />
   );
 }
 
@@ -176,7 +195,7 @@ export default function MemoryPage() {
       <PageHeader
         title="Memory"
         description="Project knowledge shared by Claude Code and Codex through Hindsight."
-        actions={<Link href="/memory/import/" className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-rule-strong bg-raised px-3.5 text-sm font-medium text-ink hover:bg-paper">Import Claude Code memories</Link>}
+        actions={<Link href="/memory/import/" className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-rule-strong bg-raised px-3.5 text-sm font-medium text-ink hover:bg-paper">Import memories</Link>}
       />
       <ErrorNote error={memory.error ?? banks.error ?? projects.error} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -188,7 +207,7 @@ export default function MemoryPage() {
             {ready ? <div className="flex flex-wrap gap-2"><Button busy={sync.busy} onClick={() => void sync.run(true)}>Install agent hooks</Button><Button busy={sync.busy} onClick={() => void sync.run(false)}>Sync project banks</Button></div> : null}
           </div>
         </Panel>
-        {memory.data ? <Panel title="Inference provider"><ProviderForm status={memory.data} reload={memory.reload} /></Panel> : null}
+        {memory.data ? <ProviderPanel status={memory.data} reload={memory.reload} /> : null}
       </div>
       {ready ? (
         <div className="space-y-3">

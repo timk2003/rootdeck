@@ -6,6 +6,8 @@ import { Button, Code, ComponentBadge, ErrorNote, PageHeader, Panel, useAction }
 import { bytes, post } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 
+import { ProviderIcon } from "@/components/provider-icon";
+
 export default function ServicesPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const services = useApi<{ services: ManagedService[]; helper: boolean }>("/services", { refreshMs: 30_000 });
@@ -23,7 +25,7 @@ export default function ServicesPage() {
           {services.data?.services.map((service) => (
             <li key={service.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
               <div className="min-w-0">
-                <p className="flex flex-wrap items-center gap-2 font-semibold">{service.name} <ComponentBadge state={service.state} /></p>
+                <p className="flex flex-wrap items-center gap-2 font-semibold"><ProviderIcon id={service.id} size={28} />{service.name} <ComponentBadge state={service.state} /></p>
                 <p className="break-words text-muted"><Code>{service.unit}</Code> {service.activeState} {service.memoryBytes !== null ? `· ${bytes(service.memoryBytes)}` : ""}</p>
                 {service.detail ? <p className="text-muted">{service.detail}</p> : null}
               </div>

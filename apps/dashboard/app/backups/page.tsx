@@ -1,21 +1,22 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { BackupDestination, BackupRun, BackupSnapshot } from "@rootdeck/shared";
-import { Button, Empty, ErrorNote, Field, Input, Notice, PageHeader, Panel, Select, useAction } from "@/components/ui";
+import { Plus } from "lucide-react";
+import { Button, Dialog, Empty, ErrorNote, Field, Input, Notice, PageHeader, Panel, Select, useAction } from "@/components/ui";
 import { ago, del, post, put } from "@/lib/api";
-import { useApi } from "@/lib/hooks";
+import { useApi, useQueryParam } from "@/lib/hooks";
+
+import { ProviderIcon } from "@/components/provider-icon";
+import { WizardForm } from "@/components/wizard";
 
 interface Destination extends BackupDestination { hasPassword: boolean; running: boolean; lastSuccess: BackupRun | null }
 interface BackupStatus { destinations: Destination[]; runs: BackupRun[]; restic: string | null }
 const kinds: [BackupDestination["kind"], string][] = [["local", "Local disk"], ["s3", "S3-compatible storage"], ["sftp", "SFTP"], ["hetzner-storagebox", "Hetzner Storage Box"]];
 
-function DestinationForm({ destination, saved }: { destination: Destination | null; saved: () => Promise<void> }) {
+function DestinationForm({ destination, saved, close }: { destination: Destination | null; saved: (timer: string) => Promise<void>; close: () => void }) {
   const [kind, setKind] = useState<BackupDestination["kind"]>(destination?.kind ?? "local");
-  const save = useAction(async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const element = event.currentTarget;
-    const form = new FormData(element);
+  const save = useAction(async (form: FormData) => {
     const value = (key: string) => String(form.get(key) ?? "").trim();
     const secrets = Object.fromEntries(["RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION", "SSH_KEY_FILE", "SSH_PORT"].map((key) => [key, value(key)]).filter(([, text]) => text));
     const result = await put<{ timer: string }>("/backups/destinations", {
@@ -24,20 +25,26 @@ function DestinationForm({ destination, saved }: { destination: Destination | nu
       retention: { daily: Number(value("daily")), weekly: Number(value("weekly")), monthly: Number(value("monthly")) },
       secrets,
     });
-    for (const key of ["RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]) {
-      const field = element.elements.namedItem(key);
-      if (field instanceof HTMLInputElement) field.value = "";
-    }
-    await saved();
-    return result.timer;
+    await saved(result.timer);
   });
   return (
-    <form className="space-y-3" onSubmit={(event) => void save.run(event)}>
+    <WizardForm onClose={close} onSubmit={save.run} submitLabel="Save destination" busy={save.busy} feedback={<ErrorNote error={save.error} />} steps={[
+      { label: "Choose storage", content: (
+        <div className="space-y-2" role="radiogroup" aria-label="Storage">
+          {kinds.map(([id, label]) => (
+            <label key={id} className="rd-option">
+              <ProviderIcon id={id} />
+              <span className="flex-1 font-bold">{label}</span>
+              <input type="radio" name="storage" checked={kind === id} onChange={() => { setKind(id); save.setError(null); }} />
+            </label>
+          ))}
+        </div>
+      ) },
+      { label: "Repository access", content: <>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Name"><Input name="name" required maxLength={80} defaultValue={destination?.name} /></Field>
         <Field label="Identifier"><Input name="id" required readOnly={Boolean(destination)} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}" defaultValue={destination?.id} /></Field>
       </div>
-      <Field label="Storage"><Select value={kind} onChange={(event) => setKind(event.target.value as BackupDestination["kind"])}>{kinds.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select></Field>
       <Field label="Repository path" hint={kind === "local" ? "An absolute path writable by the workstation user." : kind === "s3" ? "s3:https://endpoint/bucket/prefix" : "sftp:user@host:/path"}><Input name="repository" defaultValue={destination?.repository} required maxLength={500} /></Field>
       <Field label="Encryption password" hint={destination?.hasPassword ? "Leave empty to keep the saved repository password." : "Keep a copy outside the workstation. Restores require this password."}><Input name="RESTIC_PASSWORD" type="password" autoComplete="new-password" minLength={12} required={!destination?.hasPassword} /></Field>
       {kind === "s3" ? <div className="grid gap-3 sm:grid-cols-3">
@@ -49,6 +56,8 @@ function DestinationForm({ destination, saved }: { destination: Destination | nu
         <Field label="SSH key path" hint="Verify and add the destination host key to the workstation's known_hosts first."><Input name="SSH_KEY_FILE" /></Field>
         <Field label="SSH port"><Input name="SSH_PORT" type="number" min={1} max={65535} placeholder={kind === "hetzner-storagebox" ? "23" : "22"} /></Field>
       </div> : null}
+      </> },
+      { label: "Schedule and retention", content: <>
       <label className="flex items-center gap-2"><input name="enabled" type="checkbox" defaultChecked={destination?.enabled ?? true} /> Run on a schedule</label>
       <Field label="Schedule" hint="A systemd OnCalendar expression in the server's time zone."><Input name="schedule" defaultValue={destination?.schedule ?? "*-*-* 03:30:00"} required /></Field>
       <div className="grid grid-cols-3 gap-3">
@@ -56,10 +65,8 @@ function DestinationForm({ destination, saved }: { destination: Destination | nu
         <Field label="Weekly copies"><Input name="weekly" type="number" min={0} max={260} defaultValue={destination?.retention.weekly ?? 4} required /></Field>
         <Field label="Monthly copies"><Input name="monthly" type="number" min={0} max={120} defaultValue={destination?.retention.monthly ?? 6} required /></Field>
       </div>
-      <ErrorNote error={save.error} />
-      {save.result ? <Notice tone={save.result === "updated" ? "ok" : "signal"}>Destination saved. Timer {save.result}.</Notice> : null}
-      <Button busy={save.busy} type="submit">Save destination</Button>
-    </form>
+      </> },
+    ]} />
   );
 }
 
@@ -81,7 +88,7 @@ function Repository({ destination, reload }: { destination: Destination; reload:
     return `Snapshot restored to ${form.get("target")} and SQLite integrity verified.`;
   });
   return (
-    <Panel title={destination.name} aside={destination.running ? "Running" : destination.enabled ? "Scheduled" : "Manual"}>
+    <Panel title={<span className="flex items-center gap-2"><ProviderIcon id={destination.kind} size={29} />{destination.name}</span>} aside={destination.running ? "Running" : destination.enabled ? "Scheduled" : "Manual"}>
       <div className="space-y-3">
         <p className="break-all font-mono text-xs text-muted">{destination.repository}</p>
         <p className="text-muted">Last verified backup {destination.lastSuccess ? ago(destination.lastSuccess.finishedAt) : "not recorded"}.</p>
@@ -108,27 +115,38 @@ function Repository({ destination, reload }: { destination: Destination; reload:
 
 export default function BackupsPage() {
   const data = useApi<BackupStatus>("/backups", { refreshMs: 8_000, refreshOn: ["activity"] });
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null } | null>(null);
+  const [timer, setTimer] = useState<string | null>(null);
+  const openNew = useQueryParam("new");
+  useEffect(() => { if (openNew === "1") setEditing({ id: null }); }, [openNew]);
+  const close = () => setEditing(null);
   const remove = useAction(async (id: string) => {
     await del(`/backups/destinations/${id}`);
     setEditing(null);
     await data.reload();
   });
   const destinations = data.data?.destinations ?? [];
-  const selected = destinations.find((destination) => destination.id === editing) ?? null;
+  const selected = destinations.find((destination) => destination.id === editing?.id) ?? null;
   return (
     <div className="space-y-4">
-      <PageHeader title="Backups" description={data.data?.restic ?? "Encrypted repositories and restore tests."} actions={<Button variant="primary" onClick={() => setEditing("new")}>Add destination</Button>} />
+      <PageHeader title="Backups" description={data.data?.restic ?? "Encrypted repositories and restore tests."} actions={<Button variant="primary" onClick={() => { setTimer(null); setEditing({ id: null }); }}><Plus size={16} aria-hidden /> Add destination</Button>} />
       <ErrorNote error={data.error ?? remove.error} />
       {data.data && !data.data.restic ? <Notice tone="signal">restic is unavailable on this host.</Notice> : null}
-      {editing ? <Panel title={selected ? `Edit ${selected.name}` : "Add destination"} aside={<Button size="sm" onClick={() => setEditing(null)}>Close</Button>}><DestinationForm key={editing} destination={selected} saved={data.reload} /></Panel> : null}
+      <Dialog open={Boolean(editing)} title={selected ? `Edit ${selected.name}` : "Add destination"} onClose={close}>
+        {editing ? <DestinationForm key={selected?.id ?? ""} destination={selected} close={close} saved={async (status) => {
+          close();
+          setTimer(status);
+          await data.reload();
+        }} /> : null}
+      </Dialog>
+      {timer ? <Notice tone={timer === "updated" ? "ok" : "signal"}>Destination saved. Timer {timer}.</Notice> : null}
       {data.data && !destinations.length ? <Empty title="No backup destinations">Add storage and initialize the repository before running the first backup.</Empty> : null}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {destinations.map((destination) => (
           <div className="space-y-2" key={destination.id}>
             <Repository destination={destination} reload={data.reload} />
             <div className="flex gap-2">
-              <Button size="sm" onClick={() => setEditing(destination.id)}>Edit destination</Button>
+              <Button size="sm" onClick={() => { setTimer(null); setEditing({ id: destination.id }); }}>Edit destination</Button>
               <Button size="sm" variant="danger" busy={remove.busy} disabled={destination.running} onClick={() => { if (window.confirm(`Remove ${destination.name} from Rootdeck? Repository data will remain.`)) void remove.run(destination.id); }}>Remove destination</Button>
             </div>
           </div>

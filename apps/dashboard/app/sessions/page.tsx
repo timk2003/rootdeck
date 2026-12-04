@@ -9,6 +9,8 @@ import { useApi, useEvent } from "@/lib/hooks";
 import { Button, cx, Dialog, Empty, ErrorNote, Field, Input, PageHeader, SessionState, useAction } from "@/components/ui";
 import { AGENT_LABEL, NewSessionDialog, sessionHref } from "@/components/sessions";
 
+import { ProviderIcon } from "@/components/provider-icon";
+
 const ORDER: Record<string, number> = { "waiting-for-input": 0, failed: 1, disconnected: 2, running: 3, idle: 4, unknown: 5, completed: 6 };
 
 export default function SessionsPage() {
@@ -73,6 +75,9 @@ export default function SessionsPage() {
               {sessions.map((s) => (
                 <tr key={s.id} className={cx(s.endedAt && "text-muted")}>
                   <td className="px-4 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                    <ProviderIcon id={s.agent} size={31} />
+                    <div className="min-w-0 break-words">
                     <Link href={sessionHref(s)} className="font-semibold hover:underline">
                       {s.name}
                     </Link>
@@ -80,6 +85,8 @@ export default function SessionsPage() {
                       {AGENT_LABEL[s.agent] ?? s.agent}
                       {s.model ? ` · ${s.model}` : ""}
                       {s.origin === "discovered" ? " · found in tmux" : ""}
+                    </div>
+                    </div>
                     </div>
                   </td>
                   <td className="px-3 py-2.5">

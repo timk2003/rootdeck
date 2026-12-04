@@ -1,211 +1,220 @@
 "use client";
 
 import Link from "next/link";
+import { Activity, Archive, ArrowRight, ArrowUpRight, CircleCheck, CircleHelp, FolderGit2, Plus, RefreshCw, ShieldCheck, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ActivityEvent, AgentSession, AgentUsageSummary, ComponentStatus, SystemSnapshot } from "@rootdeck/shared";
-import { ago, until } from "@/lib/api";
+import { ago } from "@/lib/api";
 import { useApi, useEvent } from "@/lib/hooks";
-import { Button, ComponentBadge, cx, Empty, ErrorNote, Meter, Panel, Provenance, SessionState, Sparkline } from "@/components/ui";
+import { Button, ComponentBadge, cx, ErrorNote, PageHeader, Panel, SessionState } from "@/components/ui";
 import { AGENT_LABEL, sessionHref } from "@/components/sessions";
 import { LimitMeters, useLimitRefresh } from "@/components/limits";
+import { ProviderIcon } from "@/components/provider-icon";
+import { Telemetry } from "@/components/telemetry";
+
+const AGENTS = ["claude-code", "codex"] as const;
 
 interface Overview {
   system: SystemSnapshot | null;
   components: ComponentStatus[];
-  agents: { id: string; name: string; installed: boolean; version: string | null; auth: string }[];
+  agents: { id: string; installed: boolean; auth: string }[];
   sessions: { total: number; byState: Record<string, number>; recent: AgentSession[] };
-  usage: Record<string, AgentUsageSummary>;
+  usage: Partial<Record<typeof AGENTS[number], AgentUsageSummary>>;
   projects: number;
   backups: { id: string; name: string; last: { finishedAt: string | null } | null; running: boolean }[];
   activity: ActivityEvent[];
   release: { version: string; channel: string };
 }
 
-const pct = (used: number, total: number) => (total > 0 ? (100 * used) / total : null);
+function DetailLink({ href, children }: { href: string; children: string }) {
+  return <Link href={href} className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-1 font-semibold text-muted hover:text-ink">{children}<ArrowUpRight size={14} aria-hidden /></Link>;
+}
+
+function SectionTitle({ icon: Icon, children }: { icon: LucideIcon; children: string }) {
+  return <span className="inline-flex items-center gap-2"><Icon size={17} className="shrink-0 text-muted" aria-hidden />{children}</span>;
+}
+
+function SummaryCard({ icon: Icon, href, label, value, detail, highlight }: { icon: LucideIcon; href: string; label: string; value: number; detail: string; highlight?: boolean }) {
+  return (
+    <Link href={href} className={cx("rd-panel group block p-3.5 transition-colors hover:border-ok/55 sm:p-4.5", highlight && "rd-summary-primary")}>
+      <div className="flex items-start justify-between gap-2">
+        <span className={cx("grid size-8 shrink-0 place-items-center rounded-lg text-ink", highlight ? "bg-accent text-accent-ink" : "bg-paper")}><Icon size={17} strokeWidth={1.8} aria-hidden /></span>
+        <ArrowUpRight size={15} className="mt-1 shrink-0 text-faint group-hover:text-ink" aria-hidden />
+      </div>
+      <p className="mt-2 text-sm leading-tight font-semibold">{label}</p>
+      <p className="mt-1 text-[32px] leading-none font-bold tracking-[-.055em] sm:text-[38px]">{value}</p>
+      <p className="mt-1.5 text-[12px] leading-tight text-muted">{detail}</p>
+    </Link>
+  );
+}
+
+function HealthPanel({ components, release }: { components: ComponentStatus[]; release: Overview["release"] }) {
+  const attention = components.filter(({ state }) => state !== "ok" && state !== "disabled");
+  const passing = components.filter(({ state }) => state === "ok");
+  const ready = passing.length;
+  const disabled = components.length - ready - attention.length;
+  const counts = [
+    { label: "Passing", color: "bg-ok", count: ready },
+    { label: "Needs review", color: "bg-signal", count: attention.length },
+    { label: "Disabled", color: "bg-rule-strong", count: disabled },
+  ];
+  return (
+    <Panel title={<SectionTitle icon={ShieldCheck}>System health</SectionTitle>} aside={<DetailLink href="/infrastructure/#diagnostics">Diagnostics</DetailLink>} pad={false}>
+      <div className="px-5 py-3.5">
+        <p><strong className="text-[30px] leading-none tracking-tight">{ready}</strong><span className="ml-1.5 text-sm text-muted">of {components.length} checks passing</span></p>
+        <div className="mt-3 flex h-2.5 gap-1" aria-hidden>
+          {counts.filter(({ count }) => count > 0).map(({ label, color, count }) => <span key={label} className={cx("rounded-[3px]", color)} style={{ flex: count }} />)}
+        </div>
+        <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1">
+          {counts.map(({ label, color, count }) => <span key={label} className="inline-flex items-center gap-1.5 text-xs text-muted"><span className={cx("size-2 shrink-0 rounded-[2px]", color)} aria-hidden />{count} {label.toLowerCase()}</span>)}
+        </div>
+      </div>
+      <ul className="mx-5 divide-y divide-rule border-t border-rule">
+        {[...attention, ...passing].slice(0, 4).map((component) => (
+          <li key={component.id} className="flex items-center justify-between gap-3 py-2">
+            <span className="flex min-w-0 items-center gap-2 text-[13px] font-semibold">
+              <ProviderIcon id={component.id} size={26} />
+              <span className="truncate" title={[component.name, component.remedy].filter(Boolean).join(" · ")}>{component.name}</span>
+            </span>
+            <span className="shrink-0"><ComponentBadge state={component.state} /></span>
+          </li>
+        ))}
+      </ul>
+      <p className="px-5 pt-1.5 pb-3.5 text-xs text-muted">Rootdeck {release.version} · {release.channel}</p>
+    </Panel>
+  );
+}
+
+function AttentionQueue({ queue, total }: { queue: AgentSession[]; total: number }) {
+  return (
+    <section aria-label="Session attention" className={cx("rounded-xl border px-4 py-3", total ? "border-signal/30 bg-signal-soft" : "border-rule bg-surface")}>
+      <p className="flex items-center gap-2 text-sm font-bold">
+        {total ? <TriangleAlert size={16} className="text-signal" aria-hidden /> : <CircleCheck size={16} className="text-ok" aria-hidden />}
+        {total ? `${total} ${total === 1 ? "session needs" : "sessions need"} attention` : "No sessions need your attention"}
+        {total > queue.length ? <span className="ml-auto"><DetailLink href="/sessions/">View all</DetailLink></span> : null}
+      </p>
+      {queue.length ? (
+        <ul className="mt-2 divide-y divide-signal/15">
+          {queue.map((session) => <li key={session.id}><SessionRow session={session} /></li>)}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+function SessionRow({ session }: { session: AgentSession }) {
+  return (
+    <Link href={sessionHref(session)} className="flex items-center gap-2.5 rounded-lg px-1 py-2.5 hover:bg-paper/65">
+      <ProviderIcon id={session.agent} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-bold">{session.name}</span>
+        <span className="block truncate text-xs text-muted">{[AGENT_LABEL[session.agent] ?? session.agent, session.branch].filter(Boolean).join(" · ")}</span>
+      </span>
+      <SessionState {...session.state} />
+      <ArrowUpRight size={14} className="hidden shrink-0 text-faint sm:block" aria-hidden />
+    </Link>
+  );
+}
 
 export default function OverviewPage() {
-  const o = useApi<Overview>("/overview", { refreshMs: 30_000, refreshOn: ["sessions", "notifications"] });
-  const hist = useApi<{ points: { cpu: number | null; mem: number }[] }>("/system/history?hours=6", { refreshMs: 60_000 });
-  useEvent("system", (s: SystemSnapshot) => o.data && o.set({ ...o.data, system: s }));
-  const limits = useLimitRefresh(["claude-code", "codex"], o.reload);
-  const d = o.data;
+  const overview = useApi<Overview>("/overview", { refreshMs: 30_000, refreshOn: ["sessions", "notifications", "activity"] });
+  useEvent("system", (system: SystemSnapshot) => { if (overview.data) overview.set({ ...overview.data, system }); });
+  const limits = useLimitRefresh(["claude-code", "codex"], overview.reload);
+  const data = overview.data;
+  const actions = <Link href="/sessions/?new=1" className="inline-flex min-h-10 items-center gap-2 rounded-[var(--radius-control)] bg-accent px-4 font-bold text-accent-ink hover:bg-accent/80"><Plus size={17} aria-hidden /> New session</Link>;
 
-  if (o.error && !d) return <ErrorNote error={o.error} />;
-  if (!d) return <div aria-busy className="h-64" />;
+  if (!data) return (
+    <div>
+      <PageHeader title="Overview" actions={actions} />
+      {overview.error ? <><ErrorNote error={overview.error} /><Button className="mt-3" onClick={() => void overview.reload()}>Try again</Button></> : (
+        <div aria-busy="true" aria-label="Loading overview" className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[1, 2, 3, 4].map((id) => <div key={id} className="rd-skeleton h-32 rounded-[var(--radius-panel)]" />)}</div>
+          <div className="rd-skeleton h-72 rounded-[var(--radius-panel)]" />
+        </div>
+      )}
+    </div>
+  );
 
-  const waiting = d.sessions.recent.filter((s) => s.state.state === "waiting-for-input");
-  const broken = d.sessions.recent.filter((s) => s.state.state === "failed" || s.state.state === "disconnected");
-  const setup = d.components.filter((c) => c.state !== "ok" && c.state !== "disabled");
-  const s = d.system;
-  const root = s?.disks.find((x) => x.mount === "/") ?? s?.disks[0];
+  const counts = data.sessions.byState;
+  const attentionStates = ["waiting-for-input", "failed", "disconnected"];
+  const queue = data.sessions.recent.filter((session) => attentionStates.includes(session.state.state));
+  const pending = attentionStates.reduce((total, state) => total + (counts[state] ?? 0), 0);
+  const signedIn = data.agents.filter((agent) => agent.installed && agent.auth === "authenticated").length;
+  const lastBackup = data.backups.flatMap(({ last }) => last?.finishedAt ? [last.finishedAt] : []).sort().at(-1);
 
   return (
-    <div className="space-y-6">
-      {/* attention queue: the first question is always "does anything need me?" */}
-      <section aria-labelledby="attention">
-        <h1 id="attention" className="mb-3 text-[22px] font-semibold tracking-[-0.01em]">
-          {waiting.length ? `${waiting.length} ${waiting.length === 1 ? "session is" : "sessions are"} waiting for you` : broken.length ? "Some sessions stopped unexpectedly" : "Nothing is waiting for you"}
-        </h1>
-        <div className="space-y-2">
-          {[...waiting, ...broken].map((x) => (
-            <div key={x.id} className={cx("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius-panel)] border px-4 py-3", x.state.state === "waiting-for-input" ? "border-signal/50 bg-signal-soft" : "border-fail/40 bg-fail-soft")}>
-              <SessionState {...x.state} />
-              <div className="min-w-0 flex-1">
-                <span className="font-semibold">{x.name}</span>
-                <span className="ml-2 text-muted">{AGENT_LABEL[x.agent] ?? x.agent}</span>
-                <p className="truncate text-[13px] text-muted">{x.state.reason}</p>
-              </div>
-              <Link href={sessionHref(x)}>
-                <Button variant="primary" size="sm">
-                  {x.state.state === "waiting-for-input" ? "Answer" : "Open"}
-                </Button>
-              </Link>
-            </div>
-          ))}
-          {!waiting.length && !broken.length ? (
-            <p className="text-muted">
-              {d.sessions.byState.running ? `${d.sessions.byState.running} running. ` : ""}
-              You will get a notification when an agent asks for input or permission.
-            </p>
-          ) : null}
-        </div>
-      </section>
+    <div className="space-y-4">
+      <PageHeader title="Overview" description={data.system?.hostname ? `Workstation · ${data.system.hostname}` : "Your workstation, agents and projects in one place."} actions={actions} />
+      <ErrorNote error={overview.error} />
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <SummaryCard icon={TerminalSquare} href="/sessions/" label="Active sessions" value={data.sessions.total} detail={`${counts.running ?? 0} running · ${counts["waiting-for-input"] ?? 0} waiting`} highlight />
+        <SummaryCard icon={FolderGit2} href="/projects/" label="Projects" value={data.projects} detail={data.projects ? "Registered repositories" : "Add a repository"} />
+        <SummaryCard icon={Activity} href="/settings/" label="Connected agents" value={signedIn} detail={`${data.agents.filter((agent) => agent.installed).length} installed`} />
+        <SummaryCard icon={Archive} href="/backups/" label="Backup destinations" value={data.backups.length} detail={lastBackup ? `Last success ${ago(lastBackup)}` : data.backups.length ? "No successful run yet" : "Add a destination"} />
+      </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
-        <Panel
-          title="Sessions"
-          aside={
-            <Link href="/sessions/" className="hover:text-ink">
-              All {d.sessions.total}
-            </Link>
-          }
-          pad={false}
-        >
-          {d.sessions.recent.length ? (
-            <ul className="divide-y divide-rule">
-              {d.sessions.recent.map((x) => (
-                <li key={x.id}>
-                  <Link href={sessionHref(x)} className="grid grid-cols-[1fr_auto] items-center gap-x-3 px-4 py-2.5 hover:bg-raised">
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{x.name}</span>
-                      <span className="block truncate text-[12.5px] text-muted">
-                        {AGENT_LABEL[x.agent] ?? x.agent}
-                        {x.branch ? ` on ${x.branch}` : ""}
-                      </span>
-                    </span>
-                    <SessionState {...x.state} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+      <AttentionQueue queue={queue} total={pending} />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+        <Telemetry snapshot={data.system} />
+        <HealthPanel components={data.components} release={data.release} />
+        <Panel title={<SectionTitle icon={TerminalSquare}>Recent sessions</SectionTitle>} aside={<DetailLink href="/sessions/">All sessions</DetailLink>}>
+          {data.sessions.recent.length ? (
+            <ul className="-my-3 divide-y divide-rule">{data.sessions.recent.map((session) => <li key={session.id}><SessionRow session={session} /></li>)}</ul>
           ) : (
-            <div className="p-4">
-              <Empty title="No sessions yet" action={<Link href="/sessions/?new=1"><Button size="sm">Start a session</Button></Link>}>
-                Sessions keep running on the workstation when you close the browser or lose your connection.
-              </Empty>
+            <div className="flex min-h-[145px] items-center gap-4 rounded-xl bg-raised p-4 sm:p-5">
+              <ProviderIcon id="shell" size={44} />
+              <div><p className="font-bold">No active sessions</p><p className="text-muted">Launch Claude Code, Codex or a terminal in your workspace.</p><Link className="mt-2 inline-flex items-center gap-1.5 font-bold text-ok" href="/sessions/?new=1">Start a session <ArrowRight size={14} aria-hidden /></Link></div>
             </div>
           )}
         </Panel>
-
-        <Panel
-          title="Subscription limits"
-          aside={
-            <>
-              <button type="button" className="hover:text-ink disabled:opacity-50" disabled={limits.busy} onClick={() => void limits.refresh(true)}>
-                {limits.busy ? "Refreshing…" : "Refresh"}
-              </button>
-              <Link href="/usage/" className="hover:text-ink">Details</Link>
-            </>
-          }
-        >
-          <div className="space-y-5">
-            {(["claude-code", "codex"] as const).map((agent) => {
-              const u = d.usage[agent];
-              if (!u) return null;
+        <Panel title="Subscription limits" aside={
+          <>
+            <button type="button" className="grid size-8 place-items-center rounded-md hover:bg-paper hover:text-ink disabled:opacity-50" aria-label="Refresh subscription limits" title="Refresh subscription limits" disabled={limits.busy} onClick={() => void limits.refresh(true)}><RefreshCw size={15} className={cx(limits.busy && "animate-spin")} aria-hidden /></button>
+            <DetailLink href="/usage/">AI usage</DetailLink>
+          </>
+        }>
+          <div className="space-y-4">
+            {AGENTS.map((agent) => {
+              const usage = data.usage[agent];
+              const agentInfo = data.agents.find((item) => item.id === agent);
               return (
-                <div key={agent} className="space-y-2.5">
-                  <div className="flex items-baseline justify-between">
-                    <span className="font-semibold">{AGENT_LABEL[agent]}</span>
-                    <span className="text-[12.5px] text-muted">{u.plan.value ?? "plan unknown"}</span>
+                <div key={agent} className="space-y-2.5 rounded-xl border border-rule bg-raised p-3.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <ProviderIcon id={agent} size={30} />
+                    <span className="font-bold">{AGENT_LABEL[agent]}</span>
+                    {usage?.plan.value ? <span className="ml-auto text-xs text-muted">{usage.plan.value}</span> : null}
                   </div>
-                  <LimitMeters windows={u.rateLimits} note={u.rateLimitsNote} error={limits.errors[agent]} />
+                  {agentInfo?.installed === false && !usage?.rateLimits.length ? <p className="text-[13px] text-muted">Agent unavailable on this workstation.</p> : (
+                    <LimitMeters windows={usage?.rateLimits ?? []} note={usage?.rateLimitsNote} error={limits.errors[agent]} />
+                  )}
                 </div>
               );
             })}
           </div>
         </Panel>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel title="Machine" aside={s ? <span>{s.hostname}</span> : null} className="lg:col-span-2">
-          {s && s.platformSupported ? (
-            <div className="grid gap-5 sm:grid-cols-3">
-              <div className="space-y-2">
-                <Meter value={s.cpu.usagePercent} label="CPU" thresholds={[85, 95]} />
-                <Sparkline values={(hist.data?.points ?? []).map((p) => p.cpu)} max={100} className="text-muted" />
-                <p className="text-[12.5px] text-muted">
-                  load {s.cpu.load.map((l) => l.toFixed(2)).join(" ")} on {s.cpu.cores} cores
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Meter value={pct(s.memory.usedBytes, s.memory.totalBytes)} label="Memory" thresholds={[85, 95]} />
-                <Sparkline values={(hist.data?.points ?? []).map((p) => p.mem)} max={100} className="text-muted" />
-                <p className="text-[12.5px] text-muted">swap {s.memory.swapTotalBytes ? `${Math.round(pct(s.memory.swapUsedBytes, s.memory.swapTotalBytes) ?? 0)}%` : "none"}</p>
-              </div>
-              <div className="space-y-2">
-                <Meter value={root ? pct(root.usedBytes, root.totalBytes) : null} label={`Disk ${root?.mount ?? ""}`} thresholds={[80, 90]} />
-                <p className="text-[12.5px] text-muted">up {Math.floor(s.uptimeSeconds / 86400)} d · {s.os}</p>
-                <Provenance source="measured" observedAt={s.collectedAt} />
-              </div>
-            </div>
-          ) : (
-            <p className="text-muted">System metrics are collected on Linux hosts. This daemon runs on a platform without /proc.</p>
-          )}
-        </Panel>
-
-        <Panel title="Health" aside={<Link href="/infrastructure/" className="hover:text-ink">Checks</Link>} pad={false}>
-          <ul className="divide-y divide-rule">
-            {(setup.length ? setup : d.components.slice(0, 6)).slice(0, 8).map((c) => (
-              <li key={c.id} className="flex items-start justify-between gap-3 px-4 py-2">
-                <span className="min-w-0">
-                  <span className="block">{c.name}</span>
-                  {c.remedy && c.state !== "ok" ? <span className="block truncate text-[12.5px] text-muted">{c.remedy}</span> : null}
-                </span>
-                <ComponentBadge state={c.state} />
-              </li>
-            ))}
-          </ul>
-          <div className="border-t border-rule px-4 py-2 text-[12.5px] text-muted">
-            {setup.length ? `${setup.length} of ${d.components.length} checks need attention` : `All ${d.components.length} checks pass`} · version {d.release.version}
-          </div>
-        </Panel>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-[1fr_1.35fr]">
-        <Panel title="Backups" aside={<Link href="/backups/" className="hover:text-ink">Manage</Link>}>
-          {d.backups.length ? (
-            <ul className="space-y-2">
-              {d.backups.map((b) => {
-                const age = b.last?.finishedAt ? Date.now() - Date.parse(b.last.finishedAt) : Infinity;
-                return (
-                  <li key={b.id} className="flex justify-between gap-3">
-                    <span>{b.name}</span>
-                    <span className={cx("text-[13px]", b.running ? "text-info" : age > 36 * 3600_000 ? "text-signal" : "text-muted")}>{b.running ? "running now" : b.last ? `last ${ago(b.last.finishedAt)}` : "never ran"}</span>
-                  </li>
-                );
-              })}
+        <Panel title={<SectionTitle icon={Activity}>Recent activity</SectionTitle>} aside={<DetailLink href="/activity/">Activity log</DetailLink>} pad={false}>
+          {data.activity.length ? (
+            <ul className="divide-y divide-rule">
+              {data.activity.slice(0, 5).map((event) => (
+                <li key={event.id} className="flex items-baseline justify-between gap-3 px-5 py-2.5">
+                  <span className={cx("min-w-0 break-words", event.severity === "error" && "text-fail", event.severity === "warning" && "text-signal")}>{event.title}</span>
+                  <time className="shrink-0 text-xs text-muted" dateTime={event.at}>{ago(event.at)}</time>
+                </li>
+              ))}
             </ul>
-          ) : (
-            <p className="text-muted">
-              No backup destination yet. <Link className="underline" href="/backups/">Add one</Link> to protect repositories, memory and configuration.
-            </p>
-          )}
+          ) : <p className="p-5 text-muted">Workstation events will appear here.</p>}
         </Panel>
-        <Panel title="Recent activity" aside={<Link href="/activity/" className="hover:text-ink">All</Link>} pad={false}>
-          <ul className="divide-y divide-rule">
-            {d.activity.slice(0, 7).map((a) => (
-              <li key={a.id} className="flex items-baseline justify-between gap-3 px-4 py-2">
-                <span className={cx("min-w-0 truncate", a.severity === "error" && "text-fail", a.severity === "warning" && "text-signal")}>{a.title}</span>
-                <time className="flex-none text-[12.5px] text-faint">{ago(a.at)}</time>
+        <Panel title={<SectionTitle icon={CircleHelp}>Workspace setup</SectionTitle>} pad={false}>
+          <ul className="divide-y divide-rule px-5">
+            {[
+              { label: "Connect an agent", provider: "codex", href: "/settings/#agents", done: signedIn > 0 },
+              { label: "Add a project", provider: "git", href: "/projects/?new=1", done: data.projects > 0 },
+              { label: "Set up a backup", provider: "backup", href: "/backups/?new=1", done: Boolean(lastBackup) },
+            ].map(({ label, provider, href, done }) => (
+              <li key={label}>
+                <Link href={href} className="flex items-center gap-2.5 rounded-lg py-3 font-semibold hover:bg-raised">
+                  <ProviderIcon id={provider} size={28} /> {label}
+                  {done ? <CircleCheck size={16} className="ml-auto text-ok" aria-label="Complete" /> : <ArrowRight size={15} className="ml-auto text-faint" aria-hidden />}
+                </Link>
               </li>
             ))}
           </ul>

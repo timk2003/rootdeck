@@ -5,6 +5,9 @@ import { Button, ComponentBadge, Empty, ErrorNote, KV, Meter, PageHeader, Panel,
 import { ago, bytes, get, post, rate } from "@/lib/api";
 import { useApi, useEvent } from "@/lib/hooks";
 
+import { ProviderIcon } from "@/components/provider-icon";
+import { Telemetry, percentage } from "@/components/telemetry";
+
 interface Preview {
   port: number;
   command: string | null;
@@ -27,21 +30,12 @@ export default function InfrastructurePage() {
     <div className="space-y-4">
       <PageHeader title="Infrastructure" description={s ? `${s.hostname} · ${s.os} · sampled ${ago(s.collectedAt)}` : undefined} />
       <ErrorNote error={system.error ?? history.error} />
-      {s ? (
+      <Telemetry snapshot={s ?? null} />
+      {s?.platformSupported ? (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Panel title="CPU" aside={`${s.cpu.cores} cores`}>
-            <Meter label="Utilization" value={s.cpu.usagePercent} />
-            <Sparkline values={points.map((point) => point.cpu)} max={100} />
-            <p className="mt-2 text-muted">Load averages {s.cpu.load.map((load) => load.toFixed(2)).join(" / ")}</p>
-          </Panel>
-          <Panel title="Memory" aside={bytes(s.memory.totalBytes)}>
-            <Meter label={`${bytes(s.memory.usedBytes)} used`} value={100 * s.memory.usedBytes / s.memory.totalBytes} />
-            <Sparkline values={points.map((point) => point.mem)} />
-            <p className="mt-2 text-muted">Swap {bytes(s.memory.swapUsedBytes)} / {bytes(s.memory.swapTotalBytes)}</p>
-          </Panel>
           <Panel title="Storage">
             <div className="space-y-3">
-              {s.disks.map((disk) => <Meter key={disk.mount} value={disk.totalBytes ? 100 * disk.usedBytes / disk.totalBytes : null} label={disk.mount} sub={`${bytes(disk.availBytes)} available of ${bytes(disk.totalBytes)}`} />)}
+              {s.disks.map((disk) => <Meter key={disk.mount} value={percentage(disk.usedBytes, disk.totalBytes)} label={disk.mount} sub={`${bytes(disk.availBytes)} available of ${bytes(disk.totalBytes)}`} />)}
               {!s.disks.length ? <p className="text-muted">Filesystem metrics unavailable on this host.</p> : null}
               {s.diskIo ? <KV items={[["Read", rate(s.diskIo.readBytesPerSec)], ["Write", rate(s.diskIo.writeBytesPerSec)]]} /> : null}
             </div>
@@ -73,17 +67,17 @@ export default function InfrastructurePage() {
         </ul>
         {previews.data && !previews.data.serveAvailable ? <p className="mt-2 text-muted">Tailscale Serve is unavailable. Check the diagnostics below.</p> : null}
       </Panel>
-      <Panel title="System diagnostics" aside={<Button size="sm" busy={diagnose.busy} onClick={() => void diagnose.run()}>Run checks</Button>}>
+      <div id="diagnostics" className="scroll-mt-24"><Panel title="System diagnostics" aside={<Button size="sm" busy={diagnose.busy} onClick={() => void diagnose.run()}>Run checks</Button>}>
         <ErrorNote error={diagnostics.error ?? diagnose.error} />
         <ul className="divide-y divide-rule">
           {diagnostics.data?.components.map((component) => (
             <li key={component.id} className="flex justify-between gap-3 py-2.5">
-              <div className="min-w-0 break-words"><p className="font-medium">{component.name}</p><p className="text-muted">{component.detail}</p>{component.remedy ? <p className="text-muted">{component.remedy}</p> : null}</div>
+              <div className="flex min-w-0 gap-2.5 break-words"><ProviderIcon id={component.id} size={29} /><div className="min-w-0"><p className="font-bold">{component.name}</p><p className="text-muted">{component.detail}</p>{component.remedy ? <p className="text-muted">{component.remedy}</p> : null}</div></div>
               <ComponentBadge state={component.state} />
             </li>
           ))}
         </ul>
-      </Panel>
+      </Panel></div>
     </div>
   );
 }

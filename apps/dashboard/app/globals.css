@@ -5,52 +5,52 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/*
- * Rootdeck tokens. Cool "instrument paper" in light mode, ink navy in dark mode.
- * One signal colour: amber means "a session is waiting for you".
- */
 @theme {
   --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
-  --color-paper: #eef1f4;
-  --color-surface: #f8fafb;
-  --color-raised: #ffffff;
-  --color-ink: #16202a;
-  --color-muted: #5b6b7a;
-  --color-faint: #8795a2;
-  --color-rule: #cbd4dc;
-  --color-rule-strong: #a9b6c1;
-  --color-signal: #b86e00;
-  --color-signal-soft: #fbefd9;
-  --color-ok: #2f7d5b;
-  --color-ok-soft: #e1f0e8;
-  --color-fail: #b3261e;
-  --color-fail-soft: #f8e3e1;
-  --color-info: #2f5d8a;
-  --color-info-soft: #e2ebf4;
+  --color-paper: #f1f3ee;
+  --color-surface: #ffffff;
+  --color-raised: #f9faf7;
+  --color-ink: #1a251e;
+  --color-muted: #526056;
+  --color-faint: #67736a;
+  --color-rule: #e2e7df;
+  --color-rule-strong: #cbd4ca;
+  --color-signal: #8b5507;
+  --color-signal-soft: #fff3da;
+  --color-ok: #34704e;
+  --color-ok-soft: #eaf3e9;
+  --color-fail: #a92c24;
+  --color-fail-soft: #fcebe7;
+  --color-info: #335e82;
+  --color-info-soft: #e9f1f7;
+  --color-accent: #d7ed9f;
+  --color-accent-ink: #19271a;
+  --color-accent-soft: #eaf1dd;
 
-  --radius-panel: 6px;
-  --radius-control: 4px;
+  --radius-panel: 18px;
+  --radius-control: 9px;
 }
 
 .dark {
-  --color-paper: #121a22;
-  --color-surface: #18222c;
-  --color-raised: #1e2a35;
-  --color-ink: #dce4ea;
-  --color-muted: #94a3b0;
-  --color-faint: #6b7b89;
-  --color-rule: #2a3641;
-  --color-rule-strong: #3b4955;
-  --color-signal: #f0a53a;
-  --color-signal-soft: #3a2c16;
-  --color-ok: #5fbf8f;
-  --color-ok-soft: #173126;
-  --color-fail: #f2847b;
-  --color-fail-soft: #3b1c1b;
-  --color-info: #8db6dd;
-  --color-info-soft: #1b2c3c;
+  --color-paper: #141b17;
+  --color-surface: #1c251f;
+  --color-raised: #222c25;
+  --color-ink: #edf2eb;
+  --color-muted: #b1bdb1;
+  --color-faint: #9aa79b;
+  --color-rule: #333f36;
+  --color-rule-strong: #48584b;
+  --color-signal: #f1c277;
+  --color-signal-soft: #3a2f1e;
+  --color-ok: #a6d9ac;
+  --color-ok-soft: #263d2d;
+  --color-fail: #ffaba2;
+  --color-fail-soft: #412925;
+  --color-info: #a3cae8;
+  --color-info-soft: #263743;
+  --color-accent-soft: #31432b;
   color-scheme: dark;
 }
 
@@ -121,4 +121,94 @@ body {
   .session-table td:nth-child(3), .session-table td:last-child { grid-column: 1 / -1; }
   .session-table td:nth-child(5) { text-align: right; }
   .session-table td:last-child :is(a, button) { min-height: 36px; }
+}
+
+.rd-sidebar {
+  background: #19251e;
+  color: #e8efe7;
+}
+
+.rd-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 9px;
+  color: var(--color-muted);
+  padding: 9px 11px;
+  transition: background-color 140ms, color 140ms;
+}
+
+.rd-sidebar .rd-nav-link { color: #becbbf; }
+.rd-sidebar .rd-nav-link:hover { background: #2a392e; color: #fff; }
+.rd-sidebar .rd-nav-link[aria-current="page"] { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 700; }
+.rd-drawer .rd-nav-link[aria-current="page"], .rd-nav-link:hover { background: var(--color-accent-soft); color: var(--color-ink); }
+
+.rd-topbar {
+  background: color-mix(in srgb, var(--color-paper) 94%, transparent);
+  backdrop-filter: blur(14px);
+}
+.rd-icon-button {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  transition: background-color 140ms, color 140ms;
+}
+.rd-icon-button:hover { background: var(--color-accent-soft); color: var(--color-ink); }
+
+.rd-panel {
+  min-width: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgb(22 37 25 / 4%);
+}
+.rd-telemetry {
+  border-radius: var(--radius-panel);
+  isolation: isolate;
+  background: radial-gradient(ellipse at 82% 0%, #2e4332 0%, #1b2b21 53%, #19271f 78%);
+  color: #f3f7ef;
+}
+.rd-telemetry-chart {
+  position: relative;
+  height: 145px;
+  background: repeating-linear-gradient(to bottom, rgb(220 238 218 / 13%) 0 1px, transparent 1px 25%);
+  border-bottom: 1px solid rgb(220 238 218 / 13%);
+}
+.rd-telemetry-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.rd-telemetry-empty {
+  background: repeating-linear-gradient(135deg, rgb(220 238 218 / 6%) 0 1px, transparent 1px 9px), #203125;
+}
+.rd-chart-hatch {
+  background-image: repeating-linear-gradient(130deg, transparent 0 4px, rgb(255 255 255 / 28%) 4px 5px);
+}
+.rd-option {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.rd-option:has(:checked), .rd-option:hover { background: var(--color-accent-soft); border-color: var(--color-ok); }
+.rd-option:focus-within { outline: 2px solid var(--color-info); outline-offset: 2px; }
+.rd-option > input { accent-color: var(--color-ok); }
+.rd-skeleton {
+  background: var(--color-rule);
+  animation: lamp-pulse 1.6s ease-in-out infinite;
+}
+
+.rd-panel.rd-summary-primary { background: var(--color-accent-soft); border-color: color-mix(in srgb, var(--color-ok) 20%, var(--color-rule)); }
+.rd-panel.group:hover { border-color: color-mix(in srgb, var(--color-ok) 55%, var(--color-rule)); }
+
+@media (min-width: 768px) {
+  .rd-search-button { display: flex; width: auto; gap: .5rem; padding-inline: .65rem; }
 }

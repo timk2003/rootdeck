@@ -12,6 +12,8 @@ import { GitHubPanel } from "@/components/github";
 import { LimitMeters, useLimitRefresh } from "@/components/limits";
 import { McpServersPanel } from "@/components/mcp-servers";
 
+import { ProviderIcon } from "@/components/provider-icon";
+
 interface Settings {
   config: Config;
   release: { version: string; channel: string };
@@ -47,7 +49,7 @@ function AgentCard({ agent, settings, reload, usage, limitError }: { agent: Agen
     router.push(sessionHref(session));
   });
   return (
-    <Panel title={agent.name} aside={agent.version}>
+    <Panel title={<span className="flex items-center gap-2"><ProviderIcon id={agent.id} size={29} />{agent.name}</span>} aside={agent.version}>
       <form className="space-y-3" onSubmit={(event) => void action.run(event)}>
         <KV items={[["Installation", agent.installed ? agent.binary : "Unavailable"], ["Sign-in", agent.auth], ["Memory hooks", agent.memoryIntegration]]} />
         {usage ? <LimitMeters windows={usage.rateLimits} note={usage.rateLimitsNote} error={limitError} /> : null}
@@ -108,7 +110,7 @@ export default function SettingsPage() {
     <div className="space-y-4">
       <PageHeader title="Settings" />
       <ErrorNote error={settings.error ?? agents.error} />
-      {config ? <div className="grid gap-4 lg:grid-cols-2">{agents.data?.agents.map((agent) => <AgentCard key={agent.id} agent={agent} settings={config.agents[agent.id]} reload={settings.reload} usage={usage.data?.summaries[agent.id]} limitError={limits.errors[agent.id as "claude-code" | "codex"]} />)}</div> : null}
+      {config ? <div id="agents" className="grid scroll-mt-24 gap-4 lg:grid-cols-2">{agents.data?.agents.map((agent) => <AgentCard key={agent.id} agent={agent} settings={config.agents[agent.id]} reload={settings.reload} usage={usage.data?.summaries[agent.id]} limitError={limits.errors[agent.id as "claude-code" | "codex"]} />)}</div> : null}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {config ? (
           <Panel title="Workstation">
@@ -132,7 +134,7 @@ export default function SettingsPage() {
           </Panel>
         ) : null}
         <div className="space-y-4">
-          <GitHubPanel />
+          <div id="github" className="scroll-mt-24"><GitHubPanel /></div>
           <Panel title="Dashboard password">
             <form className="space-y-3" onSubmit={(event) => void password.run(event)}>
               <Field label="Current password"><Input name="current" type="password" autoComplete="current-password" required /></Field>
@@ -159,7 +161,7 @@ export default function SettingsPage() {
         <ul className="divide-y divide-rule">
           {integrations.data?.integrations.map((item) => (
             <li className="flex flex-wrap items-start justify-between gap-3 py-3" key={item.id}>
-              <div><p className="font-medium">{item.name}</p><p className="text-muted">{item.description}</p>{item.requiresCredentials.length ? <p className="text-muted">Requires {item.requiresCredentials.join(", ")}</p> : null}</div>
+              <div className="flex items-start gap-2.5"><ProviderIcon id={item.id} size={30} /><div><p className="font-bold">{item.name}</p><p className="text-muted">{item.description}</p>{item.requiresCredentials.length ? <p className="text-muted">Requires {item.requiresCredentials.join(", ")}</p> : null}</div></div>
               <Button busy={integration.busy} onClick={() => { if (item.enabled || window.confirm(`Enable ${item.name} for the workstation's agents?`)) void integration.run(item.id, !item.enabled); }}>{item.enabled ? "Disable" : "Enable"}</Button>
             </li>
           ))}

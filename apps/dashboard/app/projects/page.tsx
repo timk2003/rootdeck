@@ -1,12 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import type { Project } from "@rootdeck/shared";
 import { post } from "@/lib/api";
-import { useApi } from "@/lib/hooks";
+import { useApi, useQueryParam } from "@/lib/hooks";
 import { GitHubRepoPicker } from "@/components/github";
-import { Button, Dialog, Empty, ErrorNote, Field, Input, Notice, PageHeader, Tabs, useAction } from "@/components/ui";
+import { Button, Dialog, Empty, ErrorNote, Field, Input, Notice, PageHeader, useAction } from "@/components/ui";
+
+import { ProviderIcon, repositoryProvider } from "@/components/provider-icon";
+import { WizardForm } from "@/components/wizard";
 
 type Mode = "github" | "clone" | "create" | "register";
 
@@ -14,17 +18,9 @@ export default function ProjectsPage() {
   const list = useApi<{ projects: Project[] }>("/projects");
   const settings = useApi<{ config: { workspaceRoots: string[] } }>("/settings");
   const [adding, setAdding] = useState(false);
-  const [mode, setMode] = useState<Mode>("github");
-  const [url, setUrl] = useState("");
-  const [dir, setDir] = useState("");
-  const [name, setName] = useState("");
-  const [path, setPath] = useState("");
+  const openNew = useQueryParam("new");
+  useEffect(() => { if (openNew === "1") setAdding(true); }, [openNew]);
   const discover = useAction(() => post<{ added: Project[]; missing: Project[] }>("/projects/discover"));
-  const add = useAction(async () => {
-    if (mode === "clone") return post("/projects/clone", { url: url.trim(), directory: dir.trim() || undefined });
-    if (mode === "create") return post("/projects/create", { name: name.trim() });
-    return post("/projects/register", { path: path.trim() });
-  });
   const roots = settings.data?.config.workspaceRoots ?? [];
 
   return (
@@ -45,7 +41,7 @@ export default function ProjectsPage() {
               Find repositories
             </Button>
             <Button variant="primary" onClick={() => setAdding(true)}>
-              Add project
+              <Plus size={16} aria-hidden /> Add project
             </Button>
           </>
         }
@@ -64,13 +60,14 @@ export default function ProjectsPage() {
           Clone a repository, create a new one, or register a repository that is already in your workspace.
         </Empty>
       ) : null}
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {list.data?.projects.map((p) => (
-          <li key={p.id}>
-            <Link href={`/projects/view/?id=${p.id}`} className="block h-full rounded-[var(--radius-panel)] border border-rule bg-surface px-4 py-3 hover:border-rule-strong hover:bg-raised">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="truncate font-semibold">{p.name}</span>
-                <span className="flex-none text-[12.5px] text-muted">{p.memoryOptOut ? "memory off" : "memory on"}</span>
+          <li key={p.id} className="min-w-0">
+            <Link href={`/projects/view/?id=${p.id}`} className="rd-panel group block h-full p-4 hover:border-ok/60">
+              <div className="flex items-center gap-2.5">
+                <ProviderIcon id={repositoryProvider(p.remote)} />
+                <div className="min-w-0 flex-1"><span className="block truncate text-base font-bold">{p.name}</span><span className="block text-xs text-muted">{p.memoryOptOut ? "Memory off" : "Memory on"}</span></div>
+                <ArrowUpRight size={16} className="shrink-0 text-muted" aria-hidden />
               </div>
               <div className="mt-1 truncate font-mono text-[12.5px] text-muted">{p.path}</div>
               {p.remote ? <div className="mt-0.5 truncate text-[12.5px] text-faint">{p.remote}</div> : null}
@@ -79,64 +76,53 @@ export default function ProjectsPage() {
         ))}
       </ul>
 
-      <Dialog
-        open={adding}
-        onClose={() => setAdding(false)}
-        title="Add project"
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-            {mode === "github" ? null : (
-              <Button
-                variant="primary"
-                busy={add.busy}
-                onClick={async () => {
-                  if (await add.run()) {
-                    setAdding(false);
-                    setUrl("");
-                    setName("");
-                    setPath("");
-                    setDir("");
-                    await list.reload();
-                  }
-                }}
-              >
-                {{ clone: "Clone repository", create: "Create repository", register: "Register repository" }[mode]}
-              </Button>
-            )}
-          </>
-        }
-      >
-        <Tabs<Mode> value={mode} onChange={setMode} tabs={[["github", "GitHub"], ["clone", "Clone URL"], ["create", "New"], ["register", "Existing folder"]]} />
-        {mode === "github" ? (
-          <GitHubRepoPicker
-            onImported={async () => {
-              setAdding(false);
-              await list.reload();
-            }}
-          />
-        ) : mode === "clone" ? (
-          <>
-            <Field label="Repository URL" hint="https://, ssh:// or git@host:path. Private GitHub repositories use the account connected in Settings; other hosts use the SSH key or credential helper of your workstation user.">
-              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="git@github.com:you/app.git" autoFocus />
-            </Field>
-            <Field label="Folder name" hint={`Optional. Cloned into ${roots[0] ?? "the workspace"}.`}>
-              <Input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="Derived from the URL" />
-            </Field>
-          </>
-        ) : mode === "create" ? (
-          <Field label="Name" hint={`A new git repository in ${roots[0] ?? "the workspace"} on branch main.`}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="my-app" autoFocus />
-          </Field>
-        ) : (
-          <Field label="Path" hint="Must be a git repository inside a workspace root.">
-            <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder={`${roots[0] ?? "/home/dev/workspace"}/app`} autoFocus />
-          </Field>
-        )}
-        <ErrorNote error={add.error} />
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Add project">
+        {adding ? <ProjectSetup roots={roots} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await list.reload(); }} /> : null}
       </Dialog>
     </>
   );
+}
+
+const sources: { id: Mode; label: string; detail: string; icon: string }[] = [
+  { id: "github", label: "GitHub", detail: "Pick a repository from your connected account.", icon: "github" },
+  { id: "clone", label: "Clone from a URL", detail: "Clone a remote Git repository into your workspace.", icon: "git" },
+  { id: "create", label: "New repository", detail: "Create an empty Git repository.", icon: "git" },
+  { id: "register", label: "Existing folder", detail: "Register a repository already on the workstation.", icon: "local" },
+];
+
+function ProjectSetup({ roots, onClose, onAdded }: { roots: string[]; onClose: () => void; onAdded: () => Promise<void> }) {
+  const [mode, setMode] = useState<Mode>("github");
+  const add = useAction(async (form: FormData) => {
+    const value = (key: string) => String(form.get(key) ?? "").trim();
+    if (mode === "clone") await post("/projects/clone", { url: value("url"), directory: value("directory") || undefined });
+    else if (mode === "create") await post("/projects/create", { name: value("name") });
+    else if (mode === "register") await post("/projects/register", { path: value("path") });
+    await onAdded();
+  });
+
+  return <WizardForm onClose={onClose} onSubmit={add.run} submitLabel={{ github: null, clone: "Clone repository", create: "Create repository", register: "Register repository" }[mode]} busy={add.busy} feedback={<ErrorNote error={add.error} />} steps={[
+    { label: "Choose a source", content: (
+      <div className="space-y-2" role="radiogroup" aria-label="Project source">
+        {sources.map(({ id, label, detail, icon }) => (
+          <label key={id} className="rd-option">
+            <ProviderIcon id={icon} />
+            <span className="min-w-0 flex-1"><span className="block font-bold">{label}</span><span className="block text-xs text-muted">{detail}</span></span>
+            <input type="radio" name="source" checked={mode === id} onChange={() => { setMode(id); add.setError(null); }} />
+          </label>
+        ))}
+      </div>
+    ) },
+    { label: "Repository details", content: mode === "github" ? (
+      <GitHubRepoPicker onImported={() => void onAdded()} />
+    ) : mode === "clone" ? (
+      <>
+        <Field label="Repository URL" hint="Use an HTTPS or SSH Git URL. Private GitHub repositories can use the account connected in Settings."><Input name="url" required placeholder="git@github.com:you/app.git" /></Field>
+        <Field label="Folder name" hint={`Optional. Cloned into ${roots[0] ?? "the workspace"}.`}><Input name="directory" placeholder="Derived from the URL" /></Field>
+      </>
+    ) : mode === "create" ? (
+      <Field label="Name" hint={`A new Git repository in ${roots[0] ?? "the workspace"} on branch main.`}><Input name="name" required placeholder="my-app" /></Field>
+    ) : (
+      <Field label="Path" hint="Must be a Git repository inside a workspace root."><Input name="path" required placeholder={`${roots[0] ?? "/home/dev/workspace"}/app`} /></Field>
+    ) },
+  ]} />;
 }

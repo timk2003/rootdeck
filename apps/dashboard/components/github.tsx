@@ -7,6 +7,9 @@ import { ago, del, post, put } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { Button, Code, ErrorNote, Field, Input, Notice, Panel, useAction } from "./ui";
 
+import { ProviderIcon } from "./provider-icon";
+import { WizardProgress } from "./wizard";
+
 const NEW_APP_URL = "https://github.com/settings/applications/new";
 const NEW_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=Rootdeck";
 
@@ -39,7 +42,7 @@ export function GitHubPanel() {
   const error = res.error ?? saveClient.error ?? login.error ?? cancel.error ?? saveToken.error ?? disconnect.error;
 
   return (
-    <Panel title="GitHub" aside={status?.connected ? `@${status.login}` : undefined}>
+    <Panel title={<span className="flex items-center gap-2"><ProviderIcon id="github" size={29} />GitHub</span>} aside={status?.connected ? `@${status.login}` : undefined}>
       <div className="space-y-3">
         {!status ? <p className="text-muted">Loading…</p> : status.connected ? (
           <>
@@ -60,6 +63,7 @@ export function GitHubPanel() {
           </>
         ) : status.pending ? (
           <>
+            <WizardProgress steps={["OAuth app", "Device code", "Approve access"]} step={2} />
             <p>Open <a href={status.pending.verificationUri} {...ext}>{status.pending.verificationUri}</a> on any device and enter this code:</p>
             <p className="font-mono text-2xl font-semibold tracking-[0.2em] select-all">{status.pending.userCode}</p>
             <p className="text-muted">Waiting for approval on GitHub. The code expires {ago(status.pending.expiresAt)}.</p>
@@ -70,6 +74,7 @@ export function GitHubPanel() {
           </>
         ) : (
           <>
+            <WizardProgress steps={["OAuth app", "Device code", "Approve access"]} step={status.clientId && !editingApp ? 1 : 0} />
             {status.clientId && !editingApp ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" busy={login.busy} onClick={() => void login.run()}>Sign in with GitHub</Button>
@@ -132,11 +137,11 @@ export function GitHubRepoPicker({ onImported }: { onImported: (p: Project) => v
     return (repos.data?.repos ?? []).filter((r) => !q || r.fullName.toLowerCase().includes(q) || r.description?.toLowerCase().includes(q));
   }, [repos.data, query]);
 
-  if (!status.data) return <ErrorNote error={status.error} />;
+  if (!status.data) return status.error ? <ErrorNote error={status.error} /> : <p className="text-muted" role="status">Checking GitHub connection…</p>;
   if (!connected) {
     return (
       <Notice>
-        Connect your GitHub account in <Link href="/settings/" className="underline underline-offset-2">Settings</Link> to pick from your repositories, private ones included.
+        Connect your GitHub account in <Link href="/settings/#github" className="underline underline-offset-2">Settings</Link> to pick from your repositories, private ones included.
       </Notice>
     );
   }

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, Bell, Brain, Cpu, FolderGit2, Gauge, LayoutGrid, Menu, Moon, Server, Settings, Sun, TerminalSquare, X } from "lucide-react";
+import { Activity, Archive, ArrowUpRight, Bell, Brain, ChevronRight, Cpu, FolderGit2, Gauge, LayoutGrid, LogOut, Menu, Moon, Search, Server, Settings, Sun, TerminalSquare, X } from "lucide-react";
 import { get, onAuthLost, onElevationRequired, post, setCsrf } from "@/lib/api";
 import { closeEvents, useApi, useEvent, useLive } from "@/lib/hooks";
 import { Button, cx, Dialog, ErrorNote, Field, Input, Code } from "./ui";
@@ -61,7 +61,7 @@ function Login({ setupRequired, onDone }: { setupRequired: boolean; onDone: () =
   };
   return (
     <main className="grid min-h-dvh place-items-center px-4">
-      <div className="w-full max-w-sm">
+      <div className="rd-panel w-full max-w-sm p-6 sm:p-8">
         <Wordmark />
         {setupRequired ? (
           <div className="mt-6 space-y-3 text-[14px]">
@@ -74,6 +74,7 @@ function Login({ setupRequired, onDone }: { setupRequired: boolean; onDone: () =
           </div>
         ) : (
           <form onSubmit={submit} className="mt-6 space-y-4">
+            <h1 className="text-[27px] leading-tight font-bold tracking-tight">Sign in to your workstation</h1>
             <Field label="Password">
               <Input type="password" autoComplete="current-password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} required />
             </Field>
@@ -89,16 +90,45 @@ function Login({ setupRequired, onDone }: { setupRequired: boolean; onDone: () =
   );
 }
 
-function Wordmark({ compact }: { compact?: boolean }) {
+function Wordmark() {
   return (
-    <div className="flex items-center gap-2">
-      <svg viewBox="0 0 24 24" className="h-6 w-6 flex-none" aria-hidden>
-        <rect x="2" y="3" width="20" height="18" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        <path d="M6 9l3 3-3 3M11 15h7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="18" cy="7" r="1.6" className="fill-signal" />
-      </svg>
-      {!compact ? <span className="text-[17px] font-semibold tracking-[-0.01em]">Rootdeck</span> : null}
+    <div className="flex items-center gap-2.5">
+      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[#e9f4e8]">
+        {/* The daemon serves this local brand asset in the static export. */}
+        <img src="/logo.png" width={26} height={26} alt="" />
+      </span>
+      <span className="text-[21px] font-bold tracking-[-0.06em]">Rootdeck</span>
     </div>
+  );
+}
+
+function NavigationSearch({ close }: { close: () => void }) {
+  const [query, setQuery] = useState("");
+  const router = useRouter();
+  const matches = NAV.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (matches[0]) {
+          router.push(matches[0].href);
+          close();
+        }
+      }}>
+        <Input aria-label="Find a dashboard page" autoFocus placeholder="Search pages…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </form>
+      {matches.length ? (
+        <ul className="grid max-h-[45dvh] gap-1 overflow-y-auto sm:grid-cols-2">
+          {matches.map(({ label, href, icon: Icon }) => (
+            <li key={href}>
+              <Link className="rd-nav-link" href={href} onClick={close}>
+                <Icon size={17} aria-hidden /> {label} <ArrowUpRight size={14} className="ml-auto" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-muted">No matching pages.</p>}
+    </>
   );
 }
 
@@ -165,9 +195,9 @@ function NotificationsButton() {
   });
   return (
     <>
-      <button onClick={() => setOpen(true)} className="relative rounded-[var(--radius-control)] p-2 text-muted hover:bg-rule/50 hover:text-ink" aria-label={`Notifications (${unread} unread)`}>
+      <button onClick={() => setOpen(true)} className="rd-icon-button relative" aria-label={`Notifications (${unread} unread)`}>
         <Bell size={18} />
-        {unread > 0 ? <span className="absolute top-1 right-1 min-w-4 rounded-full bg-signal px-1 text-center text-[10.5px] leading-4 font-semibold text-paper">{unread > 99 ? "99+" : unread}</span> : null}
+        {unread > 0 ? <span className="absolute top-1 right-1 min-w-4 rounded-full bg-signal px-1 text-center text-[10.5px] leading-4 font-semibold text-white dark:text-accent-ink">{unread > 99 ? "99+" : unread}</span> : null}
       </button>
       <Dialog
         open={open}
@@ -213,6 +243,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<Error | null>(null);
   const [resolver, setResolver] = useState<{ resolve: (ok: boolean) => void } | null>(null);
   const [drawer, setDrawer] = useState(false);
+  const [search, setSearch] = useState(false);
   const pathname = usePathname();
   const live = useLive();
   const theme = useTheme();
@@ -255,6 +286,16 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [loadAuth]);
 
   useEffect(() => setDrawer(false), [pathname]);
+  useEffect(() => {
+    if (!auth?.authenticated) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      setSearch(true);
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [auth?.authenticated]);
 
   if (authError && !auth) {
     return (
@@ -273,19 +314,13 @@ export function Shell({ children }: { children: ReactNode }) {
   if (!auth.authenticated) return <Login setupRequired={auth.setupRequired} onDone={() => void loadAuth()} />;
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
-  const navList = (onMobile: boolean) => (
+  const currentPage = NAV.find(({ href }) => isActive(href))?.label ?? "Terminal";
+  const navList = (items: typeof NAV) => (
     <ul className="space-y-0.5">
-      {NAV.map(({ href, label, icon: Icon }) => (
+      {items.map(({ href, label, icon: Icon }) => (
         <li key={href}>
-          <Link
-            href={href}
-            className={cx(
-              "flex items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 text-[14px]",
-              onMobile ? "py-2.5" : "py-1.5",
-              isActive(href) ? "bg-raised font-semibold text-ink shadow-[inset_2px_0_0_var(--color-ink)]" : "text-muted hover:bg-rule/40 hover:text-ink",
-            )}
-          >
-            <Icon size={16} strokeWidth={1.8} />
+          <Link href={href} aria-current={isActive(href) ? "page" : undefined} onClick={() => setDrawer(false)} className="rd-nav-link">
+            <Icon size={17} strokeWidth={1.75} aria-hidden />
             {label}
           </Link>
         </li>
@@ -301,49 +336,58 @@ export function Shell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[220px_1fr]">
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-rule px-3 py-4 md:flex">
-        <div className="mb-5 px-1.5">
-          <Wordmark />
-        </div>
-        <nav className="flex-1 overflow-y-auto" aria-label="Main">
-          {navList(false)}
+    <div className="min-h-dvh md:grid md:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[222px_minmax(0,1fr)]">
+      <aside className="rd-sidebar sticky top-0 hidden h-dvh flex-col px-4 py-5 md:flex">
+        <Link href="/" className="mb-9 block px-1" aria-label="Rootdeck overview"><Wordmark /></Link>
+        <nav className="flex-1 space-y-6 overflow-y-auto" aria-label="Main">
+          <div>
+            <p className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-[.13em] text-[#aebcaf] uppercase">Workspace</p>
+            {navList(NAV.slice(0, 5))}
+          </div>
+          <div>
+            <p className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-[.13em] text-[#aebcaf] uppercase">Operations</p>
+            {navList(NAV.slice(5))}
+          </div>
         </nav>
-        <div className="space-y-2 border-t border-rule pt-3 text-[12.5px] text-muted">
-          <div className="flex items-center gap-2 px-1.5" title={live ? "Receiving live updates" : "Live updates disconnected; pages still refresh periodically"}>
-            <span className={cx("lamp", live ? "bg-ok" : "bg-faint")} aria-hidden />
-            {live ? "Live" : "Reconnecting…"}
-          </div>
-          <div className="flex items-center justify-between">
-            <button onClick={theme.toggle} className="flex items-center gap-1.5 rounded px-1.5 py-1 hover:text-ink" aria-label="Toggle colour theme">
-              {theme.dark ? <Sun size={14} /> : <Moon size={14} />} {theme.dark ? "Light" : "Dark"}
-            </button>
-            <button onClick={() => void logout()} className="rounded px-1.5 py-1 hover:text-ink">
-              Sign out
-            </button>
-          </div>
+        <div className="mt-4 border-t border-[#3b493e] pt-3">
+          <button onClick={() => void logout()} className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-[#becbbf] hover:bg-[#2a392e] hover:text-white">
+            <LogOut size={16} aria-hidden /> Sign out
+          </button>
         </div>
       </aside>
 
       <div className="min-w-0">
-        <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-rule bg-paper px-4 py-2 md:justify-end md:border-b-0 md:bg-transparent md:px-8 md:pt-4 md:pb-0">
-          <div className="md:hidden">
-            <Wordmark />
+        <header className="rd-topbar sticky top-0 z-20 border-b border-rule">
+          <div className="mx-auto flex min-h-16 max-w-[1512px] items-center justify-between gap-3 px-4 md:px-7 xl:px-9">
+            <Link href="/" className="md:hidden" aria-label="Rootdeck overview"><Wordmark /></Link>
+            <div className="hidden items-center gap-2.5 text-[13px] md:flex">
+              <span className="text-muted">Workstation</span>
+              <ChevronRight size={13} className="text-faint" aria-hidden />
+              <span className="font-bold">{currentPage}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="mr-2 hidden items-center gap-2 rounded-full bg-surface px-3 py-1.5 text-[12px] font-semibold text-muted lg:flex" title={live ? "Receiving live updates" : "Live updates disconnected. Pages still refresh periodically."}>
+                <span className={cx("lamp", live ? "bg-ok" : "bg-signal")} aria-hidden />
+                {live ? "Live connection" : "Reconnecting…"}
+              </span>
+              <button onClick={() => setSearch(true)} className="rd-icon-button rd-search-button" aria-label="Search navigation" aria-keyshortcuts="Meta+K Control+K">
+                <Search size={16} aria-hidden /> <span className="hidden md:inline">Search</span>
+                <kbd className="hidden rounded border border-rule bg-raised px-1.5 py-0.5 font-mono text-[10px] lg:inline">⌘ K</kbd>
+              </button>
+              <NotificationsButton />
+              <button onClick={theme.toggle} className="rd-icon-button" aria-label="Toggle colour theme">
+                {theme.dark ? <Sun size={17} /> : <Moon size={17} />}
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-1">
-            <NotificationsButton />
-            <button onClick={theme.toggle} className="rounded-[var(--radius-control)] p-2 text-muted hover:bg-rule/50 md:hidden" aria-label="Toggle colour theme">
-              {theme.dark ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-          </div>
-        </div>
-        <main className="mx-auto max-w-[1280px] px-4 pt-4 pb-28 md:px-8 md:pb-12">{children}</main>
+        </header>
+        <main className="mx-auto max-w-[1512px] px-4 pt-6 pb-28 md:px-7 md:pt-8 md:pb-12 xl:px-9">{children}</main>
       </div>
 
       {/* mobile tab bar */}
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-rule bg-surface pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
         {NAV.filter((n) => MOBILE_PRIMARY.includes(n.href)).map(({ href, label, icon: Icon }) => (
-          <Link key={href} href={href} className={cx("flex flex-col items-center gap-0.5 py-2 text-[11px]", isActive(href) ? "font-semibold text-ink" : "text-muted")}>
+          <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined} className={cx("flex flex-col items-center gap-0.5 py-2 text-[11px]", isActive(href) ? "bg-accent-soft font-bold text-ink" : "text-muted")}>
             <Icon size={20} strokeWidth={1.8} />
             {label}
           </Link>
@@ -355,20 +399,23 @@ export function Shell({ children }: { children: ReactNode }) {
       </nav>
       {drawer ? (
         <div className="fixed inset-0 z-40 bg-ink/40 md:hidden" onClick={() => setDrawer(false)}>
-          <div className="absolute inset-x-0 bottom-0 rounded-t-[10px] border-t border-rule bg-surface p-4 pb-[calc(16px+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+          <div className="rd-drawer absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-[18px] border-t border-rule bg-surface p-4 pb-[calc(16px+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between">
               <span className="font-semibold">All sections</span>
               <button onClick={() => setDrawer(false)} aria-label="Close" className="p-1 text-muted">
                 <X size={18} />
               </button>
             </div>
-            {navList(true)}
+            {navList(NAV)}
             <button onClick={() => void logout()} className="mt-3 w-full rounded border border-rule py-2 text-muted">
               Sign out
             </button>
           </div>
         </div>
       ) : null}
+      <Dialog title="Find a page" open={search} onClose={() => setSearch(false)}>
+        {search ? <NavigationSearch close={() => setSearch(false)} /> : null}
+      </Dialog>
       <ElevationPrompt resolver={resolver} />
     </div>
   );

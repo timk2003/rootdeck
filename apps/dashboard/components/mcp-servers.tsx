@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { McpServerEntry, McpServerStatus } from "@rootdeck/shared";
 import { del, get, post } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
+import { ProviderIcon } from "./provider-icon";
+import { WizardForm } from "./wizard";
 import { Button, Dialog, ErrorNote, Field, Input, Notice, Panel, Select, Textarea, cx, useAction } from "./ui";
 
 type Agent = "claude-code" | "codex";
@@ -38,79 +40,74 @@ function pairs(text: string, sep: "=" | ":", what: string): Record<string, strin
   return out;
 }
 
-function AddServer({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => Promise<void> }) {
+function ServerSetup({ onClose, onAdded }: { onClose: () => void; onAdded: () => Promise<void> }) {
   const [transport, setTransport] = useState<"stdio" | "http" | "sse">("stdio");
-  const add = useAction(async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const text = (k: string) => String(form.get(k) ?? "").trim();
+  const add = useAction(async (form: FormData) => {
+    const text = (key: string) => String(form.get(key) ?? "").trim();
     const agents = AGENTS.map(([id]) => id).filter((id) => form.has(`agent-${id}`));
     if (!agents.length) throw new Error("Choose at least one agent.");
     const { result } = await post<{ result: Record<string, string> }>("/mcp/servers", {
       name: text("name"),
       transport,
       ...(transport === "stdio"
-        ? { command: text("command"), args: text("args").split("\n").map((a) => a.trim()).filter(Boolean), env: pairs(text("env"), "=", "Environment") }
+        ? { command: text("command"), args: text("args").split("\n").map((arg) => arg.trim()).filter(Boolean), env: pairs(text("env"), "=", "Environment") }
         : { url: text("url"), headers: pairs(text("headers"), ":", "Headers") }),
       agents,
     });
     await onAdded();
     return result;
   });
-  const failed = add.result ? Object.values(add.result).some((r) => !r.startsWith("configured")) : false;
-  const close = () => {
-    add.setError(null);
-    onClose();
-  };
-  return (
-    <Dialog open={open} onClose={close} title="Add MCP server">
-      <form className="space-y-3" onSubmit={(event) => void add.run(event)}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Name" hint="Letters, digits, - and _."><Input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,39}" autoComplete="off" /></Field>
-          <Field label="Type">
-            <Select value={transport} onChange={(e) => setTransport(e.target.value as typeof transport)}>
-              <option value="stdio">Local command (stdio)</option>
-              <option value="http">Remote URL (HTTP)</option>
-              <option value="sse">Remote URL (SSE, Claude Code only)</option>
-            </Select>
-          </Field>
-        </div>
-        {transport === "stdio" ? (
-          <>
-            <Field label="Command" hint="Runs as the workstation user, for example npx, uvx or an absolute path. Pin package versions."><Input name="command" required placeholder="npx" autoComplete="off" /></Field>
-            <Field label="Arguments" hint="One per line."><Textarea name="args" className="min-h-20 font-mono text-[13px]" placeholder={"-y\n@scope/server@1.2.3"} /></Field>
-            <Field label="Environment variables" hint="One KEY=value per line, for API keys and settings."><Textarea name="env" className="min-h-20 font-mono text-[13px]" placeholder="API_KEY=…" autoComplete="off" spellCheck={false} /></Field>
-          </>
-        ) : (
-          <>
-            <Field label="URL"><Input name="url" type="url" required placeholder="https://example.com/mcp" autoComplete="off" /></Field>
-            <Field label="Headers" hint={<>One <code>Name: value</code> per line, for example <code>Authorization: Bearer …</code>. Servers that need an OAuth sign-in work better as claude.ai connectors.</>}>
-              <Textarea name="headers" className="min-h-20 font-mono text-[13px]" autoComplete="off" spellCheck={false} />
-            </Field>
-          </>
-        )}
-        <fieldset className="space-y-1.5">
-          <legend className="text-[13px] font-medium">Agents</legend>
-          <div className="flex flex-wrap gap-4">
-            {AGENTS.map(([id, label]) => (
-              <label key={id} className="flex items-center gap-2"><input type="checkbox" name={`agent-${id}`} defaultChecked /> {label}</label>
-            ))}
-          </div>
-        </fieldset>
-        <p className="text-[12.5px] text-muted">Values are stored in the agents&apos; own configuration files in the workstation user&apos;s home directory, readable only by that user. Every session of the selected agents can use the server.</p>
-        <ErrorNote error={add.error} />
-        {add.result ? (
-          <Notice tone={failed ? "signal" : "ok"}>
-            {AGENTS.filter(([id]) => add.result![id]).map(([id, label]) => <span key={id} className="block">{label}: {add.result![id]}</span>)}
-          </Notice>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" onClick={close}>{add.result ? "Close" : "Cancel"}</Button>
-          <Button type="submit" variant="primary" busy={add.busy}>Add server</Button>
-        </div>
-      </form>
-    </Dialog>
-  );
+
+  if (add.result) {
+    const result = add.result;
+    const needsReview = Object.values(result).some((value) => value !== "configured");
+    return (
+      <div className="space-y-4">
+        <Notice tone={needsReview ? "signal" : "ok"}>
+          {AGENTS.filter(([id]) => result[id]).map(([id, label]) => <span key={id} className="block"><strong>{label}</strong> · {result[id]}</span>)}
+        </Notice>
+        <div className="flex justify-end"><Button onClick={onClose}>Close</Button></div>
+      </div>
+    );
+  }
+
+  return <WizardForm onClose={onClose} onSubmit={add.run} submitLabel="Add server" busy={add.busy} feedback={<ErrorNote error={add.error} />} steps={[
+    { label: "Connection type", content: <>
+      <Field label="Name" hint="Use letters, digits, hyphens and underscores.">
+        <Input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,39}" autoComplete="off" />
+      </Field>
+      <Field label="Type">
+        <Select value={transport} onChange={(event) => setTransport(event.target.value as typeof transport)}>
+          <option value="stdio">Local command (stdio)</option>
+          <option value="http">Remote URL (HTTP)</option>
+          <option value="sse">Remote URL (SSE, Claude Code only)</option>
+        </Select>
+      </Field>
+    </> },
+    { label: "Connection details", content: transport === "stdio" ? <>
+      <Field label="Command" hint="Runs as the workstation user, for example npx, uvx or an absolute path. Pin package versions."><Input name="command" required placeholder="npx" autoComplete="off" /></Field>
+      <Field label="Arguments" hint="One per line."><Textarea name="args" className="min-h-20 font-mono text-[13px]" placeholder={"-y\n@scope/server@1.2.3"} /></Field>
+      <Field label="Environment variables" hint="One KEY=value per line."><Textarea name="env" className="min-h-20 font-mono text-[13px]" placeholder="API_KEY=…" autoComplete="off" spellCheck={false} /></Field>
+    </> : <>
+      <Field label="URL"><Input name="url" type="url" required placeholder="https://example.com/mcp" autoComplete="off" /></Field>
+      <Field label="Headers" hint={<>One <code>Name: value</code> per line. OAuth servers can also use Claude’s account connectors.</>}>
+        <Textarea name="headers" className="min-h-20 font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+      </Field>
+    </> },
+    { label: "Choose agents", content: <>
+      <div className="space-y-2">
+        {AGENTS.map(([id, label]) => {
+          const unsupported = transport === "sse" && id === "codex";
+          return <label key={id} className="rd-option has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70">
+            <ProviderIcon id={id} />
+            <span className="flex-1"><span className="block font-bold">{label}</span>{unsupported ? <span className="block text-xs text-muted">Supports stdio and HTTP</span> : null}</span>
+            <input type="checkbox" name={`agent-${id}`} defaultChecked disabled={unsupported} />
+          </label>;
+        })}
+      </div>
+      <p className="text-[13px] text-muted">The selected agents save these settings in the workstation user’s configuration. Every session of those agents can use this server.</p>
+    </> },
+  ]} />;
 }
 
 function ServerRow({ server, onRemove, onSignIn, busy }: { server: McpServerEntry; onRemove: () => void; onSignIn: () => void; busy: boolean }) {
@@ -125,7 +122,7 @@ function ServerRow({ server, onRemove, onSignIn, busy }: { server: McpServerEntr
           {AGENTS.filter(([id]) => server.agents[id]).map(([id, label]) => {
             const s = server.agents[id]!;
             const [text, tone] = STATUS[s.status];
-            return <span key={id} title={s.detail}>{label}: <span className={cx("font-medium", tone)}>{text}</span></span>;
+            return <span key={id} className="inline-flex items-center gap-1.5" title={s.detail}><ProviderIcon id={id} size={20} />{label} <span className={cx("font-medium", tone)}>{text}</span></span>;
           })}
         </p>
       </div>
@@ -242,7 +239,9 @@ export function McpServersPanel({ onChange }: { onChange?: () => Promise<void> }
         })}
       </div>
       <CodexSignIn name={signingIn} onClose={() => setSigningIn(null)} onDone={async () => { await refresh.run(); }} />
-      <AddServer open={adding} onClose={() => setAdding(false)} onAdded={async () => { await servers.reload(); await onChange?.(); }} />
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Add MCP server">
+        {adding ? <ServerSetup onClose={() => setAdding(false)} onAdded={async () => { await servers.reload(); await onChange?.(); }} /> : null}
+      </Dialog>
     </Panel>
   );
 }
