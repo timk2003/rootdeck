@@ -102,6 +102,8 @@ test("uses high-contrast accent icons and dismisses notifications", async ({ pag
   await signIn(page);
   await page.getByText("Active sessions", { exact: true }).waitFor();
   await expect(page.getByText("Live connection", { exact: true })).toHaveCount(0);
+  const logo = page.getByRole("link", { name: "Rootdeck overview" }).locator("img");
+  expect(await logo.evaluate((image) => getComputedStyle(image.parentElement!).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => document.documentElement.classList.add("dark"));
   const active = page.getByRole("link", { name: /Active sessions/ }).locator(".rd-icon-tile");

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Show the Rootdeck logo on its transparent background in the sidebar, mobile header and sign-in screen.
+
 ## 0.3.0
 
 - Added General memories as a Hindsight destination for cross-project notes. Assign folders individually or choose it for the entire import.

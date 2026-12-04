@@ -93,10 +93,7 @@ function Login({ setupRequired, onDone }: { setupRequired: boolean; onDone: () =
 function Wordmark() {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[#e2f5ef]">
-        {/* The daemon serves this local brand asset in the static export. */}
-        <img src="/logo.png" width={26} height={26} alt="" />
-      </span>
+      <img src="/logo.png" width={36} height={36} alt="" className="size-9 shrink-0 object-contain" />
       <span className="text-[21px] font-bold tracking-[-0.06em]">Rootdeck</span>
     </div>
   );
