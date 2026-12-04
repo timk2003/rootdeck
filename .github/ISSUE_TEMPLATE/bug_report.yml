@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a reproducible Rootdeck issue
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Rootdeck version and Ubuntu release
+      placeholder: "Rootdeck 0.2.0, Ubuntu 24.04, arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the affected dashboard page or CLI command and relevant configuration.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized diagnostics
+      description: Include relevant output from rootdeck doctor or the daemon journal. Remove private hostnames, tokens, credentials and transcripts.

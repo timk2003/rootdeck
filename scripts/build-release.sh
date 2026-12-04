@@ -5,6 +5,20 @@ repo=${ROOTDECK_RELEASE_REPO:-}
 [[ -z $repo || $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 64
 version=$(node -p 'require("./package.json").version')
 [[ ${GITHUB_REF_NAME:-v$version} == "v$version" ]] || { printf 'Tag and package version differ.\n' >&2; exit 64; }
+node --input-type=module - "$version" <<'NODE'
+import { readdirSync, readFileSync } from "node:fs";
+import { VERSION } from "./packages/shared/src/brand.ts";
+
+const expected = process.argv[2];
+const workspaces = ["apps", "packages"].flatMap((root) => readdirSync(root, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => `${root}/${entry.name}/package.json`));
+for (const file of workspaces) {
+  const pkg = JSON.parse(readFileSync(file, "utf8"));
+  if (pkg.version !== expected) throw new Error(`${file} has version ${pkg.version}. Expected ${expected}.`);
+}
+if (VERSION !== expected) throw new Error(`The runtime version is ${VERSION}. Expected ${expected}.`);
+NODE
 mkdir -p release
 bundle=$(mktemp)
 trap 'rm -f -- "$bundle"' EXIT

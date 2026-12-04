@@ -1,127 +1,163 @@
-# Rootdeck — Your server. Your agents. Your workspace.
+<div align="center">
+  <img src="./logo.png" width="104" height="104" alt="Rootdeck logo">
+  <h1>Rootdeck</h1>
+  <p><strong>A private, self-hosted workstation for Claude Code and Codex.</strong></p>
+  <p>Run agents on your Ubuntu server. Reattach from SSH, your browser, or your phone.</p>
+  <p>
+    <a href="https://github.com/timk2003/rootdeck/actions/workflows/ci.yml"><img src="https://github.com/timk2003/rootdeck/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="./LICENSE">Apache-2.0</a>
+  </p>
+  <p><a href="#quick-start">Quick start</a> · <a href="#what-rootdeck-does">Features</a> · <a href="#import-your-existing-memory">Memory import</a> · <a href="#development">Development</a></p>
+</div>
 
-Rootdeck turns an Ubuntu server into a private workstation for Claude Code and Codex. Start an agent in a repository, switch between SSH and your browser, and pick up the same tmux session from your phone. The dashboard also brings together Git state, machine metrics, agent usage, project memory and backups.
+Rootdeck installs the pieces of a remote agent workstation together: a private dashboard, persistent tmux sessions, a management CLI, Git workspaces, workstation telemetry, shared project memory and encrypted backups. It uses the Claude Code and Codex CLIs to run agents on infrastructure you control.
+
+![Rootdeck overview showing workstation load, system health, sessions and provider limits](./docs/assets/dashboard.png)
+
+*Dashboard shown with example data.*
+
+## What Rootdeck does
+
+| Feature | What you can do |
+| --- | --- |
+| Agent sessions | Start Claude Code, Codex or a shell. Switch between browser and SSH attachments. See which sessions need input. Resume saved conversations when the agent transcript is available. |
+| Projects and Git | Create, clone or register repositories, import private GitHub repositories with a connected account and start sessions in isolated Git worktrees. See branches, local changes, commits and project sessions. |
+| Workstation overview | Inspect CPU, memory, disk, host diagnostics, agent limits and recent activity. Review token usage and the estimated API-equivalent cost from local agent logs. |
+| Project memory | Share a Hindsight bank between agents, search and edit facts, record decisions, export banks and import existing notes. Disable memory per project. |
+| MCP and previews | Manage catalog and custom MCP servers. Share local development ports privately with Tailscale Serve and inspect services and logs. |
+| Backups | Configure encrypted restic destinations on local disk, SFTP, Hetzner Storage Box or S3-compatible storage. Schedule runs, verify repositories and restore into a separate directory. |
 
 ## Quick start
 
-Run this from a Rootdeck source checkout on the Ubuntu server:
+### Requirements
+
+- Ubuntu 24.04 or 26.04 LTS with systemd on `amd64` or `arm64`.
+- At least 4 GiB RAM and 5 GB of free disk space. Allocate more for source trees, containers, indexes and backups. For Hindsight and several concurrent agent sessions, 12 GiB is a practical starting point.
+- Outbound HTTPS during installation and agent sign-in. For private browser access, use a tailnet with Tailscale Serve, MagicDNS and HTTPS enabled.
+- An account or credentials supported by each agent CLI you plan to use. Hindsight needs its own inference provider or a supported local endpoint.
+
+### Install from source
+
+On the Ubuntu server:
 
 ```bash
+git clone https://github.com/timk2003/rootdeck.git
+cd rootdeck
 sudo bash ./install.sh
 ```
 
-The installer builds the checkout, installs both agents, prompts for a dashboard password, and guides you through Tailscale sign-in. Enable MagicDNS and HTTPS in your tailnet if Tailscale prompts for them. Open the private HTTPS address printed by the installer from a device connected to that tailnet.
+The installer builds the checkout, installs both agents, prompts for a dashboard password and guides you through Tailscale sign-in. Open the private HTTPS address it prints on a device connected to your tailnet. To skip the memory container, use `--skip-memory`. For an SSH tunnel, use `--skip-tailnet` and forward `127.0.0.1:7600`.
 
-Tagged GitHub builds produce a self-contained `rootdeck-install.sh` asset and its SHA-256 checksum. Once the release is published, download both from **Releases**, verify the checksum and run `sudo bash rootdeck-install.sh`. A source installation works directly from the checkout. The release asset also registers its GitHub repository as the update source.
+### Install a published release
 
-### Requirements
-
-- Ubuntu 24.04 or 26.04 LTS with systemd, on amd64 or arm64.
-- At least 4 GiB of RAM and 5 GB of free disk space for installation. Allow additional space for repositories, container images, memory indexes and backups. For Hindsight and several active sessions, 12 GiB is a practical starting point.
-- Outbound HTTPS during installation and for agent authentication and inference. Tailscale requires a tailnet with a device policy that grants access to the workstation.
-- A Claude account with Claude Code access and a ChatGPT account with Codex access, or a separately configured provider supported by each CLI.
-
-### Connect agents and start work
-
-1. Open **Settings** and use **Open account sign-in** for each installed agent. The same official sign-in flows are available over SSH with `sudo rootdeck agents login claude-code` and `sudo rootdeck agents login codex`. Codex device authorization may need to be enabled in the account's security settings.
-2. Open **Projects** to create, clone or register a Git repository. The default workspace is `/home/rootdeck/workspace`. For private Git remotes, configure credentials as the workstation user.
-3. Open **Sessions**, select an agent and project, and start a session. Pick an isolated Git worktree and a distinct branch for each concurrent checkout that needs its own files. Review Codex hooks with `/hooks` before trusting them.
-4. Return to the Sessions list to reattach. Sessions with a saved conversation ID can be resumed if the corresponding agent transcript is still present.
-
-Running tmux processes survive browser detaches and daemon restarts. A host reboot ends those processes. Rootdeck keeps the session record and can ask the agent to resume its stored conversation. The process, shell variables and unsaved runtime state end with the host's session.
-
-## Architecture
-
-| Layer | Responsibility |
-| --- | --- |
-| `apps/dashboard` | Static Next.js export with xterm.js, responsive controls and live SSE data. |
-| `packages/daemon` | Hono API, dashboard hosting, authenticated WebSocket attachments and system event streams. |
-| `packages/core` | SQLite state, tmux, Git, agent status and usage indexing, metrics, Hindsight and restic. |
-| `packages/cli` | Management commands through the workstation user's Unix socket and local agent hooks. |
-| `packages/shared` | Data contracts and configuration validation. |
-| `installer`, `infrastructure` | Ubuntu provisioning, systemd units, restricted privileged helper and release lifecycle. |
-
-The daemon listens on `127.0.0.1:7600`. Tailscale Serve provides the private HTTPS entry point. The daemon, coding agents and browser terminal run as the `rootdeck` OS user. Hindsight runs as a separate container with a persistent database volume and loopback-bound ports.
-
-## Configuration
-
-Rootdeck stores configuration in `/etc/rootdeck/config.json`, data in `/var/lib/rootdeck` and agent files in `/home/rootdeck`. Installed releases are under `/opt/rootdeck/releases`. The [example configuration](docs/config.example.json) shows the default paths and commonly adjusted settings.
-
-Use **Settings** or `sudo rootdeck config get` and `sudo rootdeck config set section.key value`. Systemd restarts apply settings that are read at daemon startup, such as the metrics interval and auth lifetimes. To run without Tailscale for an SSH tunnel or isolated development, use `--skip-tailnet` and forward loopback over SSH.
+Download `rootdeck-install.sh` and `rootdeck-install.sh.sha256` for the same version from [GitHub Releases](https://github.com/timk2003/rootdeck/releases). On the server, verify the checksum before running the installer:
 
 ```bash
-ssh -N -L 7600:127.0.0.1:7600 ubuntu@your-server
+sha256sum --strict -c rootdeck-install.sh.sha256
+sudo bash rootdeck-install.sh
 ```
 
-### Hindsight memory
+Tagged builds produce a self-contained installer with the project's GitHub release feed configured for updates.
 
-Choose a provider under **Memory**, then install the Hindsight Coding Agents hooks. Claude Code and Codex use the same project bank. The dashboard can search and correct facts, record decisions, view jobs and export banks. Per-project opt-out is available in Projects.
+### Start your first session
 
-Hindsight needs a separately configured inference provider. You can use a hosted provider or an OpenAI-compatible endpoint reachable from the container. A coding-agent subscription is sufficient for its supported CLI login flow. Hindsight and its provider have separate requirements. To omit the container stack during installation, pass `--skip-memory`.
+1. In **Settings**, open the sign-in flow for Claude Code or Codex. Over SSH, run `sudo rootdeck agents login claude-code` or `sudo rootdeck agents login codex`.
+2. In **Projects**, choose GitHub, a Git URL, a new repository or an existing folder. The default workspace is `/home/rootdeck/workspace`.
+3. In **Sessions**, choose an agent and project. Use a distinct worktree branch when concurrent sessions need separate working files.
+4. Reopen the session from the dashboard or attach over SSH with `sudo rootdeck sessions attach <session-id>`.
 
-### Usage data
+Running tmux sessions survive a browser disconnect and daemon restart. A host reboot ends the running process, shell variables and unsaved runtime state. An agent can resume the saved conversation if its transcript still exists.
 
-Rootdeck indexes local agent logs and reports subscription windows when the installed agent records them. Missing or stale windows appear as such. API-equivalent costs use model pricing and are estimates. Your provider's usage page is authoritative for billing and entitlements.
+## Import your existing memory
 
-## CLI reference
+Configure a provider under **Memory → Inference provider**. Install the agent hooks to let Claude Code and Codex recall the same project bank. Open **Memory → Import memories** and choose a source.
 
-Prefix commands with `sudo` from your administrator account or run them as the workstation user with `sudo -iu rootdeck`. Commands that change installed releases require a host administrator.
-
-| Command | Common operations |
+| Source | Select |
 | --- | --- |
-| `rootdeck status`, `rootdeck doctor` | Workstation summary and diagnostics |
-| `rootdeck agents` | `list`, `setup`, `login`, `update` |
-| `rootdeck sessions` | `list`, `new`, `attach`, `resume`, `output`, `send`, `rename`, `stop` |
-| `rootdeck projects` | `list`, `add`, `clone`, `create`, `discover`, `memory`, `remove` |
-| `rootdeck usage` | `show`, `rescan` |
-| `rootdeck memory` | `status`, `provider`, `install-hooks`, `sync`, `search`, `import`, `export` |
-| `rootdeck services`, `rootdeck logs` | Service status, controls and journal |
-| `rootdeck previews` | List, share and unshare private development ports |
-| `rootdeck backup`, `rootdeck restore` | Configure repositories, initialize, back up, verify and restore |
-| `rootdeck auth`, `rootdeck config` | Password and configuration management |
+| Claude Code | The local `~/.claude/projects` directory. Rootdeck finds per-project memory files and offers a global preferences destination for general agent instructions. |
+| Obsidian | Your vault folder. Markdown notes keep their relative folder paths, including notes with the same name in different folders. |
+| Notion | An unzipped **Markdown & CSV** export. Markdown pages are supported. |
+| Local documents | A folder or individual Markdown and text files, including `AGENTS.md`, `CLAUDE.md` and exported notes. |
 
-Run `rootdeck <command> --help` for arguments and options.
+Assign folders to projects and review the selected notes before importing. Obsidian attachments, app settings and hidden folders are skipped. Supported text formats are `.md`, `.markdown`, plus `.mdx` and `.txt` for local documents. Each note can be up to 200 KB. Source files are read locally during review. Imported project text goes to Hindsight and its configured inference provider for extraction. Rootdeck flags likely secrets, and you control which content leaves the browser.
 
-## Backup and restore
+Importing the same relative file from the same source into the same bank reuses its document ID. The results distinguish queued notes, skipped files and notes that need another attempt. Moving or renaming a file gives it a new import identity.
 
-Set up a local disk, SFTP, Hetzner Storage Box or S3-compatible restic destination in **Backups**. Store the repository password somewhere outside the server. Initialize the repository, run a backup, check it, then restore a snapshot into a new directory. SFTP requires a verified host key in the workstation account's `known_hosts`.
+## Operations
 
-Backups include projects and a consistent SQLite copy. A configured Hindsight instance adds a database dump when it is running. Rootdeck reports partial backups when a configured memory stack could not be dumped. Agent transcripts are opt-in because prompts and outputs can carry sensitive data. Known credential files and keys are excluded. Review arbitrary files within projects before placing private material in a backup.
+### AI usage and metrics
 
-See the [restore and migration guide](docs/guides/restore-and-migration.md) for staging verification, data placement and Hindsight recovery.
+Rootdeck indexes local agent logs and shows subscription limit windows when the providers expose them. Missing data, stale windows and inferred session states are labeled in the dashboard. API-equivalent cost is an estimate. Use your provider's account page for billing. Workstation metrics are sampled on Linux.
 
-## Update and uninstall
+### Backup and restore
+
+Set up a destination under **Backups**. Store the repository password somewhere outside the server. Initialize the repository, run a backup, verify it, and test restoring a snapshot into a new directory. SFTP requires a verified host key in the workstation account's `known_hosts`.
+
+Backups include a consistent SQLite copy and can include projects and agent transcripts. Rootdeck includes a Hindsight database dump when the configured memory service is running. It reports partial backups when the database dump fails. Agent transcripts are opt-in and can contain sensitive prompts or outputs. See the [restore and migration guide](./docs/guides/restore-and-migration.md) for staging verification and recovery.
+
+### Updates and uninstall
 
 ```bash
 sudo rootdeck update --check
 sudo rootdeck update
-sudo rootdeck update --version v0.1.0
+sudo rootdeck update --version vX.Y.Z
 sudo rootdeck update --rollback
 sudo rootdeck repair
 sudo rootdeck uninstall
 ```
 
-For a source installation, run `sudo bash ./install.sh` from the newer checkout. The installer builds a separate release and switches the active symlink. An HTTP health check guards activation. Keep a backup before updating, especially before database format changes. Update the agent CLIs separately with `sudo rootdeck agents update`.
+For a source installation, run `sudo bash ./install.sh` from the newer checkout. Rootdeck stages each application release separately and checks daemon health during activation. Keep a backup before updating. Update the agent CLIs with `sudo rootdeck agents update`.
 
-Uninstall stops Rootdeck and its managed memory container and removes the application. It preserves projects, agent credentials and state by default. Use `--purge-data` for Rootdeck configuration and state, and `--purge-memory` for the Hindsight volume.
+Uninstall stops the managed services and preserves projects, agent credentials and state by default. Use `--purge-data` for Rootdeck configuration and state, and `--purge-memory` for the Hindsight volume.
 
-## Troubleshooting
+### CLI and paths
 
-| Symptom | Check |
+| Command | Common operations |
 | --- | --- |
-| Dashboard unreachable | Run `sudo rootdeck doctor`, `sudo tailscale serve status` and `sudo journalctl -u rootdeck -n 100 --no-pager`. Verify HTTPS and access policy on your tailnet. |
-| Dashboard still requests setup | Run `sudo rootdeck auth set-password`. |
-| Browser terminal closes | Reopen the session or check whether it has ended. Confirm that Tailscale passes WebSocket upgrades and that the browser terminal is enabled. |
-| New agent status or quotas unavailable | Run `sudo rootdeck agents list`, approve official hooks if prompted, and check the local provider session. |
-| Hindsight unavailable | Configure a provider, then run `sudo journalctl -u rootdeck-memory -n 100 --no-pager`. |
-| Preview cannot be shared | Bind your dev server to workstation loopback. Verify the app appears in Infrastructure and that Tailscale Serve permits the preview port. |
+| `rootdeck status`, `rootdeck doctor` | Workstation summary and diagnostics |
+| `rootdeck agents` | List, set up, sign in and update agent CLIs |
+| `rootdeck sessions` | Start, attach, resume, inspect and stop sessions |
+| `rootdeck projects` | Find, clone, create, register and manage repositories |
+| `rootdeck usage` | Show agent usage and rescan local logs |
+| `rootdeck memory` | Set a provider, manage hooks, search, import and export |
+| `rootdeck services`, `rootdeck logs`, `rootdeck previews` | Inspect services, logs and private preview sharing |
+| `rootdeck backup`, `rootdeck restore` | Configure, initialize, verify and recover encrypted backups |
+| `rootdeck auth`, `rootdeck config` | Manage passwords and configuration |
 
-## Security model
+Run `rootdeck <command> --help` for flags. Run management commands as the `rootdeck` workstation user or through `sudo` from the host administrator account.
 
-Rootdeck is a single-operator workstation. An authenticated browser user with terminal access can execute commands as the workstation user and read that user's files. Isolate other operators in separate workstations. Keep Tailscale access narrow and install only trusted MCP integrations and repositories. The installer grants no Docker group membership to the workstation user. Privileged actions are limited to specific operations on the host.
+Configuration lives in `/etc/rootdeck/config.json`, data in `/var/lib/rootdeck`, and agent files and repositories in `/home/rootdeck`. Installed releases are under `/opt/rootdeck/releases`. The [example configuration](./docs/config.example.json) documents the default settings.
 
-See [SECURITY.md](SECURITY.md) for trust boundaries, credential handling and vulnerability reporting.
+For dashboard connectivity, start with `sudo rootdeck doctor`, `sudo tailscale serve status` and `sudo journalctl -u rootdeck -n 100 --no-pager`. For Hindsight startup, check `sudo journalctl -u rootdeck-memory -n 100 --no-pager`.
 
-## Contributing
+## Architecture and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development commands, browser tests and disposable Ubuntu lifecycle test. Rootdeck is licensed under [Apache-2.0](LICENSE).
+| Layer | Responsibility |
+| --- | --- |
+| [Dashboard](./apps/dashboard) | Static Next.js export, xterm.js terminals and live events |
+| [Daemon](./packages/daemon) | Hono HTTP API, authenticated SSE and WebSocket terminal attachments |
+| [Core](./packages/core) | SQLite state, tmux and Git operations, agent adapters, telemetry, Hindsight and restic |
+| [CLI](./packages/cli) and [shared contracts](./packages/shared) | Local Unix-socket client, agent hooks, request validation and configuration |
+| [Installer](./installer) and [infrastructure](./infrastructure) | Ubuntu provisioning, systemd, release activation and restricted privileged actions |
+
+The daemon listens on `127.0.0.1:7600`. Tailscale Serve provides the private HTTPS entry point. The daemon, agents and browser terminal run as the `rootdeck` OS user. Hindsight runs separately in a container with a persistent database volume and loopback-bound ports.
+
+Rootdeck is designed for one trusted operator. A signed-in user with terminal access can execute commands as the workstation user and read that user's files. Use separate workstations for separate trust boundaries. Review installed repositories, agent hooks and MCP servers before giving them workstation access. See the [security policy](./SECURITY.md) for credential handling and vulnerability reporting.
+
+## Development
+
+Use Node.js 24 and pnpm 10.20.0. Install tmux and restic for integration tests and ShellCheck for installer linting.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm lint:shell
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm exec playwright install chromium webkit
+pnpm test:e2e
+```
+
+See [Contributing](./CONTRIBUTING.md) for the local daemon and release workflow, the [Ubuntu checklist](./docs/guides/ubuntu-acceptance.md) for host and provider acceptance, and the [Changelog](./CHANGELOG.md) for release history.
+
+Rootdeck is available under the [Apache License 2.0](./LICENSE).

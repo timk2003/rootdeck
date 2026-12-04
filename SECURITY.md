@@ -1,6 +1,8 @@
 # Security policy
 
-Report suspected vulnerabilities privately through GitHub's **Report a vulnerability** option after private vulnerability reporting is enabled for the repository. Include the affected release, configuration, expected behavior and impact. Keep real credentials, customer data and terminal transcripts out of issue reports.
+Report suspected vulnerabilities through [GitHub private vulnerability reporting](https://github.com/timk2003/rootdeck/security/advisories/new). Include the affected release, configuration, expected behavior and impact. Keep real credentials, customer data and terminal transcripts out of issue reports.
+
+Security fixes target the latest published release and the default branch. The [release notes](https://github.com/timk2003/rootdeck/releases) identify fixed versions.
 
 ## Boundaries
 

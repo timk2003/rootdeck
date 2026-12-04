@@ -1,3 +1,5 @@
+export const VERSION = "0.2.0";
+
 export const BRAND = {
   name: "Rootdeck",
   slug: "rootdeck",

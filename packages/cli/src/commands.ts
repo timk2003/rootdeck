@@ -5,11 +5,10 @@ import { writeFileSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { Command, CommanderError } from "commander";
-import type { AgentSession, ComponentStatus } from "@rootdeck/shared";
+import { VERSION, type AgentSession, type ComponentStatus } from "@rootdeck/shared";
 import { ApiCallError, call, DaemonUnavailable, EXIT } from "./client.ts";
 import { setupAgents } from "./agent-setup.ts";
 
-const VERSION = "0.1.0";
 const appDir = () => process.env.ROOTDECK_APP_DIR ?? "/opt/rootdeck/current";
 
 // ---------- output helpers ----------

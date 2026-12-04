@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { BRAND, type AgentInfo, type AgentModel, type ComponentStatus, type Config, type Notification } from "@rootdeck/shared";
+import { BRAND, VERSION, type AgentInfo, type AgentModel, type ComponentStatus, type Config, type Notification } from "@rootdeck/shared";
 import { Journal } from "./activity.ts";
 import { AGENTS } from "./agents/index.ts";
 import { AuthService } from "./auth.ts";
@@ -22,7 +22,7 @@ import { Tmux } from "./tmux.ts";
 import { UsageIndexer } from "./usage/indexer.ts";
 import { probeClaudeLimits, probeCodexLimits } from "./usage/probe.ts";
 
-export const VERSION = "0.1.0";
+export { VERSION };
 
 /**
  * Composition root shared by the daemon (long-running) and the CLI (doctor,
